@@ -64,14 +64,12 @@ Moved out of CLAUDE.md (which keeps a short index of open items).
     seeded mode only. Blind mode is documented as higher mode-collapse risk and was never
     stable pre-fix, so this gap is real.
 
-17. **Reconcile straight-through decision vs. implementation**: the Decision table
-    (`docs/GENERATOR_GRADIENT_FIX.md` line 56) says straight-through was adopted for
-    intermediate refinement-step commits; `compute_soft_embeds` actually does K=1 truncation
-    with no straight-through. Confirm this is a deliberate simplification, not drift.
-    **Checked 2026-08-21:** confirmed drift, not simplification: `compute_soft_embeds`
-    (`models.py:121-179`) does one soft blend in a single forward pass; there is no multi-step
-    refinement loop and no hard-forward/soft-backward commit anywhere in it. Decision on
-    whether to implement straight-through or update the doc is still open.
+17. **Decide whether to implement straight-through**: the doc and the code now agree on K=1
+    with no straight-through (`docs/GENERATOR_GRADIENT_FIX.md` section 3.4). The 2026-08-21
+    check confirmed `compute_soft_embeds` (`models.py:121-179`) does one soft blend in a single
+    forward pass, with no multi-step loop and no hard-forward/soft-backward commit. Open:
+    implement it as the fallback for the hard/soft mismatch or confidence inflation (item 11),
+    or drop it.
 
 18. ~~**lambda_kl sweep**~~ ✅ Done, reproduced twice (Phase 1/2 on 2026-07-26, retried
     2026-07-31 after fixing an unrelated seed-pinning bug, see item 20). **Winner:

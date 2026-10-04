@@ -1,326 +1,517 @@
-# Generator Gradient Flow Fix
+# Generator Gradient Fix
 
-> Companion doc to `CLAUDE.md`'s "ARCHITECTURAL ISSUE" section. This file holds the
-> full research synthesis and staged implementation plan so `CLAUDE.md` can stay
-> short. Read this before touching `models.py`, `loss.py`, or either training script
-> for this fix.
+How the generator started receiving adversarial gradient, why each piece of the fix
+exists, and what to check when something looks wrong. The explanation starts from first
+principles and does not assume you know differentiable relaxation techniques. Read it
+before touching `models.py`, `loss.py`, or either training script in relation to this
+issue.
+
+What happened after the fix (the `lambda_kl` sweep, the critic saturation finding) lives
+in `docs/HISTORY.md` Phase 6, `docs/sweeps/lambda-kl-sweep-2026-07.md` and
+`docs/investigations/critic-saturation-diagnostic-2026-08.md`.
 
 ---
 
-## The problem
+## The short version
 
-The generator's `.generate()` method returns discrete `torch.long` token IDs. The
-generator-update step in both training scripts looks like this:
+For the first ~60 to 70 training runs (about 8 months), the generator never learned from
+the critic. The generator hands the critic discrete token IDs, and PyTorch cannot send a
+gradient through a discrete choice, so `g_loss.backward()` stopped at the critic's
+embedding lookup. The "GAN" was a frozen sequence generator plus an improving classifier.
+
+The fix has four parts, and each one exists because skipping it breaks something:
+
+1. **Soft embeddings** give the loss a differentiable path back to the generator.
+2. **Real sequences go through the same embedding operation**, so the critic cannot tell
+   real from fake by format alone.
+3. **A KL anchor** to a frozen copy of ProtBERT stops the generator from fooling the
+   critic with sequences that are not proteins.
+4. **The gradient penalty interpolates in embedding space**, where interpolation means
+   something.
+
+---
+
+## 1. How PyTorch autograd works
+
+PyTorch builds a computation graph as you do math on tensors. Every operation (add,
+multiply, matmul, softmax) records what inputs it used and what output it produced. When
+you call `loss.backward()`, PyTorch walks this graph in reverse and computes the
+derivative of the loss with respect to every tensor that contributed to it. These
+derivatives are **gradients**.
+
+A gradient answers one question: "If I nudge this value slightly, how does the loss
+change?" The optimizer (`AdamW`) uses gradients to push the weights in the direction that
+reduces the loss.
+
+Autograd only works on floating-point tensors, and only through differentiable
+operations. If any link in the chain is non-differentiable, everything upstream of that
+break receives zero gradient.
+
+---
+
+## 2. Where the gradient dies
+
+### The intended flow
+
+```
+Generator produces fake data
+        ↓
+Critic scores fake data
+        ↓
+Generator loss computed from the critic's score
+        ↓
+loss.backward() sends gradients back through:
+    Critic layers     ← gradients flow fine
+        ↓
+    Generator layers  ← generator learns to fool the critic
+```
+
+### What actually happened
+
+```
+Generator (ProtBERT) produces logits  →  [batch, seq_len, vocab_size] floats
+        ↓
+torch.multinomial (or argmax) samples token IDs  →  [batch, seq_len] integers (torch.long)
+        ↓  ← ══════ GRADIENT WALL ══════
+Critic receives integer token IDs
+        ↓
+nn.Embedding lookup: embedding_matrix[token_id]  →  floats again
+        ↓
+Critic transformer layers + classification head → score
+        ↓
+g_loss = -score.mean()
+        ↓
+g_loss.backward() reaches:
+    Classification head   ← gets gradient
+    Critic transformer    ← gets gradient
+    nn.Embedding matrix   ← gets gradient (scatter-add into the rows that were used)
+    The integer indices   ← dead: integers have no gradient
+    Generator (ProtBERT)  ← dead: everything upstream of the wall is unreachable
+```
+
+In code, the generator-update step looked like this in both training scripts:
 
 ```python
-fake_data = generate_fakes_for_batch(
-    generator, tokenizer,
-    input_ids_gen, attn_mask_gen,
-    initial_masking_rate, iteration_fill_rate,
-    min_temp, max_temp
-)
-
-gen_optimizer.zero_grad()
-fake_scores = critic(fake_data, attention_mask=(fake_data != tokenizer.pad_token_id).long())
+fake_data   = generate_fakes_for_batch(...)         # torch.long token IDs
+fake_scores = critic(fake_data, attention_mask=...)
 g_loss      = generator_loss(fake_scores)
 g_loss.backward()
 gen_optimizer.step()
 ```
 
-`critic(fake_data, ...)` begins with an embedding lookup, `embedding_matrix[fake_data]`.
-That lookup is differentiable with respect to `embedding_matrix` (gradient scatter-adds
-into whichever rows were used, which is why the critic trains correctly) but **not**
-differentiable with respect to the integer indices themselves — there is no derivative
-of "which row did you pick." `g_loss.backward()` therefore reaches the critic's
-parameters and stops dead at that lookup. `gen_optimizer.step()` has been applying an
-effectively zero-valued update to the generator's ProtBERT weights across every
-training run to date (~60–70 runs, ~8 months). This is true for both the old argmax
-sampling and the current `torch.multinomial` sampling — both produce discrete
-integers, neither is differentiable.
+### Why integers cannot have gradients
+
+A gradient is a derivative: how the output changes when the input changes by an
+infinitesimal amount. Integers cannot change by infinitesimal amounts. You can go from 5
+to 6, but there is no 5.0001.
+
+`nn.Embedding` is a lookup table. PyTorch can compute how the loss changes if the values in row 5 change, which is why the critic trains correctly. It cannot compute how
+the loss changes if the index changes from 5 to 6, because that is a jump to a
+completely different row, not a smooth change.
+
+This holds for both the old argmax sampling and the current `torch.multinomial`
+sampling. Both produce integers.
+
+### The consequence
+
+`gen_optimizer.step()` applied no adversarial update to the generator's ProtBERT weights.
+Its only effect was AdamW weight decay, which slowly eroded the fine-tuned weights.
+Every sequence ever generated came from a ProtBERT that the adversarial game had never
+touched.
 
 ---
 
-## Research summary
+## 3. The fix, piece by piece
 
-Full deep-research output is archived separately; this is the distilled version with
-the parts that actually changed the plan.
+### 3.1 Soft embeddings
 
-**The field's three solution families**, and where the original three candidates
-(soft embeddings, Gumbel-Softmax, REINFORCE) sit:
+Instead of converting logits → discrete token → embedding lookup, skip the discrete step:
 
-| Approach | Family | Verdict for this project |
+```
+logits → softmax → probability distribution → weighted average of ALL embeddings
+```
+
+```python
+probs = F.softmax(logits / temperature, dim=-1)
+# probs: [batch, seq_len, vocab_size]
+# one position might be [0.70, 0.20, 0.05, 0.03, ...] for Ala, Gly, Val, Leu, ...
+
+soft_embeds = probs @ embedding_matrix
+# [batch, seq_len, vocab_size] @ [vocab_size, hidden_dim] → [batch, seq_len, hidden_dim]
+```
+
+For each position, `probs @ embedding_matrix` is a weighted average of all amino acid
+embeddings, with the probabilities as weights. If the generator is 70% sure of Alanine:
+
+```
+soft_embed = 0.70 * embed(Ala) + 0.20 * embed(Gly) + 0.05 * embed(Val) + ...
+hard_embed = embed(Ala)       # the old path: 100% Alanine
+```
+
+The soft embedding is a blurry version that carries the generator's uncertainty. As the
+generator gets more confident, the probabilities sharpen toward one-hot and the soft
+embedding converges to the hard one.
+
+Every operation on the new path is differentiable:
+
+```
+logits  →  softmax  →  matmul  →  critic  →  loss
+```
+
+so `loss.backward()` now reaches the generator's logits and from there ProtBERT's
+weights.
+
+**Soft embeddings are only for the critic-facing path.** Logging, FASTA files, evaluation
+metrics and saved outputs still use hard tokens from `torch.multinomial`, because you
+cannot write "70% Alanine" to a FASTA file. The soft path exists only during the
+generator's training step.
+
+### 3.2 Real sequences must be embedded the same way
+
+If only the fake path is fixed:
+
+```
+Real sequences → nn.Embedding lookup → exactly one table row per position
+Fake sequences → softmax @ embedding → a blurry mixture of rows per position
+```
+
+The critic can then separate them by format instead of content. "Is each position
+exactly one row of the table, or a mix?" classifies perfectly without learning anything
+about proteins. It is a forgery detector that only checks whether the ink is still wet, which is trivially correct and useless as a training signal. The gradients reaching the generator
+would say "be less blurry" instead of "make better proteins." Text-GAN papers document
+the same failure: the critic learns "is this sparse?" and the Wasserstein gradient
+vanishes.
+
+The fix is to pass real sequences through the same operation:
+
+```python
+real_one_hot = F.one_hot(real_token_ids, num_classes=vocab_size).float()
+real_embeds  = real_one_hot @ embedding_matrix      # identical to embedding_matrix[token_id]
+fake_embeds  = F.softmax(logits / temperature, dim=-1) @ embedding_matrix
+```
+
+`one_hot @ matrix` gives exactly the same result as indexing the row, but now both sides
+go through the same type of operation. In the code, both real and fake are embedded via
+`critic.protbert.bert.embeddings()` before the critic update. Skipping this step turns a
+zero-gradient bug into a near-zero-gradient bug that looks like progress in the loss
+curves without training anything useful.
+
+### 3.3 What the code does: re-mask, blend, and K=1
+
+ProtGen's generator does not produce a sequence in one shot. It refines iteratively:
+
+```
+Start:  [MASK] [MASK] [MASK] [MASK] [MASK] [MASK] [MASK] [MASK] [MASK] [MASK]
+                                  ↓ fill top 10% most confident
+Step 1: [MASK] [MASK] [MASK] [MASK]  Ala  [MASK] [MASK] [MASK] [MASK] [MASK]
+                                  ↓ fill next 10%
+Step 2: [MASK] [MASK]  Gly  [MASK]  Ala  [MASK] [MASK] [MASK] [MASK] [MASK]
+                                  ↓ ...
+Step N:  Leu    Val    Gly    Ile    Ala    Trp    Ser    Phe    Asp    Glu
+```
+
+Each step commits tokens as hard integers and feeds them back into ProtBERT. That puts a
+gradient wall at every step. Making only the final output soft
+would leave the weights that decided earlier fills without a signal. Backpropagating
+through all ten steps is worse: it stores the activations
+of every step (GPU memory), each step adds approximation error that compounds, and the
+last step has the most direct influence on the output anyway. DRAKES, DRaFT and MDNS all
+support truncating, and MDNS reports that backpropagating through many relaxed steps
+without truncation can mislearn the sampler.
+
+So the fix truncates to K=1: backpropagate through one generator forward pass only.
+`compute_soft_embeds()` in `models.py` does this:
+
+1. Take the completed sequence from the fill loop.
+2. Re-mask 50% of its positions (special tokens excluded).
+3. Run one generator forward pass on that masked input.
+4. At the re-masked positions, compute `softmax(logits/T) @ critic_word_weight` (soft).
+5. At every other position, use the hard original-token embedding.
+6. Feed the blend to the critic through `inputs_embeds`.
+
+Gradient reaches the generator only through the re-masked positions. The fill loop that
+produced the sequence is outside this graph. Re-masking also matters for a second
+reason: ProtBERT is a masked language model and has never seen a fully revealed input
+(see 3.5).
+
+The 50% fraction is fixed. TODO 15 asks whether it should be adaptive.
+
+### 3.4 Straight-through: considered, not used
+
+The original plan also used a straight-through estimator at the intermediate steps:
+hard tokens in the forward pass, so ProtBERT sees the input type it was trained on, and
+the soft surrogate's gradient in the backward pass. It is a standard approximation
+(Bengio et al., 2013), biased but usually pointing the right way.
+
+**The code does not use it.** With K=1 and a re-masked single pass, there is no
+multi-step trajectory on the differentiable path, so nothing for straight-through to
+bridge. It stays on the list as the **fallback** for two situations:
+
+- the critic keeps saturating on the hard/soft input mismatch even with real sequences
+  embedded correctly, or
+- the confidence-inflation exploit shows up (section 7).
+
+In both cases the move is to use straight-through at the critic-facing step: the critic
+scores a hard forward pass and the generator receives the soft gradient. TODO 17 tracks
+whether to implement it.
+
+### 3.5 The KL anchor: preventing reward hacking
+
+Once gradients flow, the generator optimizes for "whatever fools the critic most." The
+critic is a learned classifier with blind spots, not a physics simulation. Left alone,
+the generator can find strings of amino acids that score perfectly against the critic
+and would never fold.
+
+DRAKES (ICLR 2025) measured this. They fine-tuned a protein generator on a reward
+model, with and without a KL anchor:
+
+| | With KL anchor | Without KL anchor |
 |---|---|---|
-| Soft embeddings: `softmax(logits/T) @ E` | Continuous relaxation | **Chosen.** Lowest implementation cost, lowest variance, second-order bias only under concentrated (peaked) logits — which is what a fine-tuned transformer produces. |
-| Gumbel-Softmax: `gumbel_softmax(logits/T, tau) @ E` | Continuous relaxation | Workable fallback. Adds a temperature-annealing hyperparameter on top of WGAN-GP's own sensitivity; `hard=True` variant has first-order bias. No clear advantage over soft embeddings here. |
-| REINFORCE / policy gradient | RL / policy gradient | **Rejected for the adversarial term.** WGAN-GP is already unstable; REINFORCE adds high-variance score-function gradients on top of it. Only justified if a *non-differentiable* reward (e.g. an external structure oracle) is added later — keep that as a separate, additional loss term, not a replacement for the differentiable critic term. |
-| Straight-through estimator (hard forward / soft backward) | Continuous relaxation (4th family, added during research) | **Adopted for intermediate refinement steps.** Forward pass uses true one-hot (matches real data, keeps ProtBERT in-distribution); backward pass uses the soft surrogate gradient. First-order biased, but solves the input-type-mismatch problem for free. |
+| Predicted stability (reward) | High | High |
+| Actual fold fidelity (scRMSD, lower is better) | 0.918 | **7.307** |
 
-**Protein-specific precedent — DRAKES** (Wang et al., ICLR 2025): fine-tunes a masked
-discrete-diffusion protein generator — architecturally close to this project's
-iterative masked-refinement loop — by backpropagating a reward through the sampling
-trajectory via Gumbel-Softmax, with **truncated backprop** through only the later
-steps for tractability. Their **no-KL-anchor ablation collapsed**: percent of
-sequences with positive predicted stability hit 100%, but median scRMSD (fold
-fidelity) exploded from 0.918 to 7.307 — i.e. the generator learned to fool the reward
-model while producing sequences that no longer fold into anything real. Direct,
-quantitative warning for this project once the generator starts receiving real
-gradient: an anchor to the pretrained model is not optional.
+Without the anchor, the generator learned to hack the reward model while producing
+sequences that do not fold. The anchor is a penalty on the generator's loss:
 
-**Soft embeddings as the current best relaxation — Soft-Di[M]O** (Zhu, Wang,
-Lathuilière, Kalogeiton; arXiv:2509.22925, Sept 2025): introduces the same soft
-embedding mechanism as Option 1 for GAN-based refinement of a masked-diffusion
-generator, reports smoother GAN training and lower-variance discriminator logits
-versus Gumbel straight-through, and proves soft embeddings carry only second-order
-bias under concentrated logits (vs. Gumbel-Softmax ST's first-order bias). Also
-reports **mode collapse at high initial mask ratio (0.95) under GAN-only training** —
-directly relevant to this project's blind mode (100%-masked start).
+```python
+g_loss = -critic(soft_embeds).mean() + lambda_kl * KL(generator_probs || frozen_ref_probs)
+```
 
-**ProteinGAN** (Repecka et al., *Nature Machine Intelligence* 2021): WGAN-style
-protein-sequence generator, produced enzymes where 24% of tested sequences were
-soluble and catalytically active — establishes that a GAN *can* generate functional
-enzymes, supporting the overall approach rather than any specific gradient-flow fix.
+The KL divergence measures how far the generator's distribution has drifted from a
+frozen copy of the pretrained ProtBERT (`ref_protbert`: fp16, eval mode, never
+updated, fed the same masked input the generator saw). It says: "you can learn to fool
+the critic, but your outputs must still look like something a protein language model
+would produce." `compute_kl_anchor()` scores it only at the re-masked positions, where
+the generator made a genuine prediction.
 
-**The detail missing from the original candidate list — WGAN-GP input-type
-mismatch.** Multiple text-GAN papers (TextKD-GAN, arXiv:1905.01976; Soft-GAN/LATEXT-GAN,
-Haidar et al., NAACL-HLT 2019) document that if the critic sees one-hot real sequences
-alongside softmax (dense) fake sequences, it learns the trivial "is this sparse?"
-feature and the Wasserstein gradient vanishes. **This means the fix is not just "make
-fake_data continuous" — real sequences must also be routed through the embedding
-matrix, and the WGAN-GP gradient penalty must interpolate in embedding space, not on
-raw integer IDs.** Skipping this turns a zero-gradient bug into a near-zero-gradient
-bug that would look like progress in the loss curves without actually training
-anything useful.
+`lambda_kl` sets the leash. High: the generator stays close to ProtBERT, safe but slow to
+adapt. Low: more freedom, faster, more risk of reward hacking. Zero: no anchor, the
+DRAKES collapse. A simpler alternative is an MLM cross-entropy anchor against the same
+frozen model. The `lambda_kl` sweep settled on 0.05 (HISTORY.md Phase 6).
 
-**What the iterative refinement loop makes uniquely hard** (this project is *not*
-autoregressive, which is mostly an advantage, but the multi-step mask-and-refill
-structure has its own wrinkle): discreteness shows up at two points — the
-intermediate refinement steps, where committed tokens get re-fed as input to the next
-step, and the final critic-facing output. Gradient only reaches early-step logits if
-every intermediate sampling step on the differentiable path is relaxed too. Relaxing
-only the final output leaves gradient unable to flow past the last step into the
-weights that produced earlier fills. The accepted compromise (per DRAKES and DRaFT,
-Clark et al. ICLR 2024) is **truncated backprop through only the final K steps**,
-starting at K=1, with straight-through (hard forward) at the intermediate commits so
-ProtBERT keeps seeing genuinely discrete input at every step except the one that
-actually gets gradient — also keeping training closer to how it was originally
-fine-tuned.
+**The out-of-distribution incident (2026-06-27, commit `c18c89a`).** The first version
+of the anchor was computed on `fake_data` after the fill loop: a fully revealed sequence
+with zero `[MASK]` tokens. ProtBERT is trained only on masked inputs, so its logits on
+fully revealed sequences were uncalibrated. Small adversarial weight updates caused large
+logit swings there, and `kl_loss` oscillated between 89 and 1236 over a 5-epoch run. The
+clamp (`gen_probs.clamp(min=1e-8)`) stopped NaNs and `clip_grad_norm_` limited weight
+damage, but neither stabilized the KL itself. Re-masking 50% of the sequence before
+scoring (section 3.3) kept ProtBERT in-distribution and brought `kl_loss` down to a
+stable 0 to 4. Use `--lambda_kl 0.0` for clean adversarial-only runs, not to get around this issue.
 
----
+### 3.6 The gradient penalty in embedding space
 
-## Decision
+WGAN-GP penalizes the critic when its gradients grow too large, measured on
+interpolated samples, random mixtures of real and fake data:
 
-Use **soft embeddings** (not Gumbel-Softmax, not REINFORCE) for the critic-facing
-output, **straight-through** at intermediate refinement-step commits, **truncate
-backprop to K=1** to start, **embed real sequences through the same matrix** and
-**interpolate the WGAN-GP gradient penalty in embedding space**, and **add a KL or
-MLM anchor** to the frozen pretrained ProtBERT to prevent the DRAKES-style collapse.
-Validate in **seeded mode first** — blind mode's full masking plus adversarial loss
-is a documented mode-collapse risk (Soft-Di[M]O, high-mask-ratio finding) and should
-not be the first test of this fix.
+```python
+interpolated = alpha * real + (1 - alpha) * fake
+```
 
-This is not "it depends" at the family level — a differentiable relaxation is the
-right choice because the critic is differentiable and REINFORCE would discard usable
-gradient. It *is* "try X first, fall back to Y" within that family: soft embeddings
-first; switch to straight-through at the critic-facing step too if the critic
-saturates on the real/fake input-type mismatch even after embedding the real
-sequences correctly.
+On integer token IDs this is meaningless: `alpha * 5 + (1 - alpha) * 12 = 7.8`, and
+token 7.8 does not exist. The original gradient penalty had two further bugs. It sent the
+interpolated tensor straight to the classification head and skipped the ProtBERT
+transformer, so it constrained a different function from the one the critic actually
+computes. It also ignored padding masks.
+
+With embeddings, interpolation is geometric and well defined:
+
+```python
+interpolated = alpha * real_embeds + (1 - alpha) * fake_embeds
+critic_score = critic(interpolated, attention_mask=joint_mask)   # full transformer
+gradients    = torch.autograd.grad(critic_score, interpolated)
+penalty      = (gradients.norm(2) - 1) ** 2                      # padding positions zeroed
+```
+
+`compute_gradient_penalty()` in `loss.py` now accepts pre-computed `[B, L, H]` real and
+fake embeddings, interpolates between them, and passes the result through the full
+critic with the real padding masks.
 
 ---
 
-## Staged implementation plan
+## 4. Putting it together
 
-**Stage 0 ✅ — Instrument before touching anything.**
-Log the generator's ProtBERT gradient norm immediately after `g_loss.backward()` in
-both training scripts. Confirmed ≈0 before fix across all prior runs. This is the
-before/after sanity check.
+### Before
 
-**Stage 1 ✅ — Soft embeddings + embed-the-real + K=1 truncated backprop.**
-(Note: the original plan split this into Stage 1 and Stage 2. They were implemented
-together — K=1 is implicit in `compute_soft_embeds`, which does one forward pass on a
-re-masked copy of the completed sequence and does not backprop through the iterative
-fill loop.)
-- `compute_soft_embeds()` in `models.py`: re-masks 50% of the completed sequence
-  (special tokens excluded), runs one generator forward pass on that masked input →
-  `softmax(logits/T) @ critic_word_weight`, then blends soft embeds at the remasked
-  positions with hard original-token embeds elsewhere → full embeds via `inputs_embeds`.
-  Gradient reaches the generator only through the remasked slots. K=1 by design — the
-  fill loop that produced `input_ids` is not in this graph.
-- Both real and fake embedded via `critic.protbert.bert.embeddings()` before critic
-  update so the critic cannot distinguish real/fake by embedding sparsity.
-- `compute_gradient_penalty()` now accepts pre-computed `[B,L,H]` embedding tensors
-  and interpolates in embedding space.
+```
+Generator (ProtBERT)
+    ↓ logits
+multinomial sampling
+    ↓ integer token IDs   ← gradient wall
+Critic (ProtBERT + head)
+    ↓ score
+g_loss.backward()  → stops at the wall
+Generator weights: unchanged (apart from weight decay erosion)
+```
 
-*Observed (2026-06-26, run koqatr9h):* `gen_grad_norm` confirmed > 0 in epoch 2+
-for the first time across all training history. Generator is receiving adversarial
-signal. `unique_ratio` held at 1.0. Training stable.
+### After
 
-**Stage 2 ✅ — KL anchor against frozen reference ProtBERT.**
-`compute_kl_anchor()` in `models.py`: `KL(generator || frozen_ref)` at same temperature
-as `compute_soft_embeds`, scored only at the remasked positions where the generator made
-a genuine prediction. `ref_protbert` loaded fp16, frozen, eval mode — never updated, and
-fed the *same* masked input the generator saw. `g_loss = -critic(soft_embeds).mean() +
-lambda_kl * KL(gen || ref)` (default `lambda_kl=0.01`). `kl_loss` logged to wandb.
+```
+Completed sequence (hard tokens from the fill loop)
+    ↓ re-mask 50% of positions
+Generator (ProtBERT), one forward pass → logits
+    ├─ multinomial → hard tokens → FASTA files, logging, eval metrics   (hard path)
+    └─ softmax(logits/T) @ embedding_matrix → soft embeds                (soft path)
+          ↓ blended with hard original-token embeds at the other positions
+       Critic → score
+          ↓
+       g_loss = -score.mean() + lambda_kl * KL(gen || frozen ProtBERT)
+          ↓
+       g_loss.backward() → flows through matmul and softmax
+Generator weights: updated by the adversarial signal
+```
 
-*Observed (2026-06-27, run ouqv9wox, 5 epochs):* `gen_grad_norm` > 0 confirmed again.
-`kl_loss` oscillated wildly 89–1236 — root cause was the out-of-distribution input, now
-fixed (see below). Re-validate on the next seeded run.
+### Where it lives
 
-**✅ FIXED — KL anchor now computed on a re-masked input (2026-06-27, commit `c18c89a`):**
-The old `compute_soft_embeds` received `fake_data` after the iterative fill loop — fully
-revealed, zero [MASK] tokens. ProtBERT is MLM-trained and had never seen fully-revealed
-input, so its logits were uncalibrated; even small adversarial weight updates caused large
-logit swings on that out-of-distribution input → KL exploded. The clamp
-(`gen_probs.clamp(min=1e-8)`) and `clip_grad_norm_(max_norm=1.0)` prevented NaN crashes and
-weight blow-up but could not stabilise the loss itself.
+| File | What it holds |
+|---|---|
+| `models.py` | `compute_soft_embeds()` (re-mask and blend), `compute_kl_anchor()`, `compute_confidence_metrics()`, and the critic's embeddings-input branch |
+| `loss.py` | `compute_gradient_penalty()` (embedding-space interpolation through the full critic) |
+| `10p_train.py`, `fully_masked_train.py` | Generator step uses soft embeds plus the KL term; real and fake embedded before the critic update; `gen_grad_norm` logged |
 
-**The fix:** `compute_soft_embeds` now re-masks 50% of the completed sequence (special
-tokens excluded) and runs the generator on that masked input, so ProtBERT stays
-in-distribution. The soft path feeds the critic only at the remasked positions (hard
-original-token embeds elsewhere); `compute_kl_anchor` evaluates the frozen reference on the
-identical masked input and scores KL only over those remasked positions. Both training
-scripts updated. Expectation: `kl_loss` changes smoothly under weight updates — confirm on
-the next seeded run.
-
-**Stage 3 ✅ — Validate in seeded mode before blind mode.**
-(Originally Stage 4.) Seeded mode partially validated (ouqv9wox), but under the OOD KL bug.
-BUG 4 (attention mask excluding [MASK] tokens in blind mode) was fixed separately — no
-longer a blocker. With the KL fix in place, re-run seeded mode and confirm stable
-`kl_loss` before promoting to blind mode.
-
-*Observed (2026-06-27, post-`c18c89a`, both 3 epochs, seeded mode, n_critic=4):*
-
-- **`xwres3cz` (`test-10p-soft-nc4-kl0`, lambda_kl=0):** `gen_grad_norm` > 0 from epoch 2
-  on, bounded ~0.1–30 (vs. 100k+ pre-fix) — no `kl_loss` logged since `ref_protbert` is
-  skipped entirely at `lambda_kl=0`. `unique_ratio` held at 1.0 throughout, but sequence
-  *quality* collapsed hard without the anchor: `plddt` 0.74→0.50→0.36, `scAccuracy`
-  0.38→0.22→0.03, `progres` 0.91→0.59→0.50, `pairwise_tm` 0.76→0.28→0.20 from baseline to
-  end of epoch 3. Diverse but increasingly non-protein-like — confirms the KL anchor is
-  necessary, not just noise.
-- **`ydsjq9f4` (`test-10p-soft-nc4-kl1e2`, lambda_kl=0.01):** `gen_grad_norm` > 0 from
-  epoch 2 on, bounded ~0.3–2.4. `kl_loss` ≈0 in epoch 1 (frozen, generator = reference),
-  then **oscillates in a bounded 0–4 range** through epochs 2–3 — three orders of
-  magnitude smaller than the pre-fix 89–1236 range, and never explodes. `unique_ratio`
-  held at 1.0, and quality metrics stayed healthy: `plddt` 0.75→0.69→0.70, `scAccuracy`
-  improved 0.38→0.40→0.42, `progres` 0.92→0.87, `pairwise_tm` 0.75→0.64.
-
-**Conclusion: the fix works.** `kl_loss` no longer oscillates wildly, `gen_grad_norm > 0`
-in both configurations, and `unique_ratio` never collapses. The lambda_kl=0 run additionally
-shows the KL anchor is load-bearing for sequence quality (not diversity) — without it the
-critic score keeps improving while structural plausibility craters. Neither run was ever
-analyzed in a Claude Code session at the time; recovered from wandb run history on
-2026-07-22.
-
-**✅ Independent correctness check (2026-07-22, `tests/check_kl_identity.py`):** the
-observations above only show `kl_loss` *behaving* plausibly during real training — they
-don't prove `compute_kl_anchor` itself is bug-free (wrong tensor passed to the wrong
-argument, misaligned `remask_positions`, a skipped softmax could all still produce a
-smooth-looking curve). Added a standalone script that loads the checkpoint twice — once
-as `generator`, once as `ref_protbert` — and confirms the mathematical identity
-`KL(P‖P) = 0`: with identical weights on the same masked input, `kl_loss = 5.1e-7`
-(~0, as required). A negative control with the reference weights perturbed gives
-`kl_loss = 12.9` (clearly nonzero), ruling out a test that trivially "passes" because
-`ref_protbert`'s output isn't actually being used. Also confirmed
-`tokenizer.mask_token_id` is consistent everywhere it's used (`= 4` for this checkpoint's
-vocab) — `generate.py` previously relied on a hardcoded default matching this by
-coincidence rather than reading it from the tokenizer; fixed in commit `718e446`.
-
-**Stage 4 (only if needed) — Non-differentiable reward via PPO/REINFORCE.**
-If a non-differentiable signal is added later (e.g. an external structure or function
-oracle), add it as a *separate* PPO-style term with its own baseline and KL constraint,
-on top of the differentiable critic term — don't replace the critic term with it.
+`val_metrics.py` and `generate.py` are unaffected: they only use the hard-token path.
 
 ---
 
-## Validation criteria / failure tripwires
+## 5. What we observed
 
-- **Generator gradient norm stays ≈0 after Stage 1** → the soft-embedding path isn't
-  wired into the differentiable graph; check that the critic call in the generator
-  update step uses `soft_embeds`, not hard-sampled `fake_data`.
-  *Observed: gen_grad_norm confirmed > 0 (epoch 2+) in both koqatr9h and ouqv9wox.
-  Early zeros at epoch 1 are expected — ProtBERT is frozen then.*
-- **Critic real/fake logit gap stays near-saturated** → real and fake still look
-  different in kind to the critic; check that real sequences are being embedded
-  through the same matrix, not passed as raw IDs.
-- **kl_loss oscillates wildly (89–1236 range observed in ouqv9wox)** → this was the
-  out-of-distribution input issue, fixed in `c18c89a` (`compute_soft_embeds` now operates
-  on a re-masked input). **Confirmed resolved**: post-fix run `ydsjq9f4` (lambda_kl=0.01,
-  3 epochs) shows `kl_loss` bounded to a 0–4 range throughout. If oscillation reappears,
-  fall back to `--lambda_kl 0.0` to isolate clean adversarial dynamics and investigate
-  further.
-- **Oscillating critic loss / generator collapsing (unique_ratio < 1.0)** → confirm
-  KL anchor is active (or increase lambda_kl), reduce n_critic, or fall back to seeded
-  mode if testing blind mode.
-- **Memory blows up** → stay at K=1; add gradient checkpointing only if K is increased.
-- **Sequences score well against the critic but fail structural/biophysical checks
-  downstream** (the protein analogue of the DRAKES scRMSD blow-up) → reward hacking,
-  not a gradient-flow problem. Strengthen the KL anchor (increase lambda_kl), don't
-  touch the gradient path.
+The fix went in as stages.
 
----
+**Stage 0: instrument first.** Log the generator ProtBERT's gradient norm
+(`gen_grad_norm`) right after `g_loss.backward()` in both scripts. It was about 0 in
+every prior run, which makes it the before/after check.
 
-## Open risks / caveats
+**Stage 1: soft embeddings, embed-the-real, K=1.** Run `koqatr9h` (2026-06-26):
+`gen_grad_norm` > 0 from epoch 2 on, for the first time in the project's history.
+`unique_ratio` held at 1.0 and training was stable. Zeros in epoch 1 are expected,
+because ProtBERT is frozen then.
 
-- No published paper matches this project's exact configuration (ProtBERT generator
-  + ProtBERT critic + WGAN-GP + iterative masked refinement). The relaxation
-  mechanism is well-supported by adjacent literature (text-GAN, protein diffusion,
-  image-domain GAN distillation) but expect real tuning, not a drop-in recipe.
-- DRAKES and Soft-Di[M]O are not WGAN-GP studies (DRAKES is reward fine-tuning of
-  diffusion; Soft-Di[M]O is GAN-based distillation of a one-step generator). The
-  transfer of their mechanisms to this WGAN-GP loop is sound but unverified in
-  exactly this combination.
-- MDNS (2025) reports DRAKES can mislearn a sampler when backpropagating through many
-  relaxed trajectory steps without truncation — reinforces starting at K=1 rather
-  than backpropagating through the full refinement trajectory.
-- The amino-acid vocabulary is small (~25–30 tokens vs. tens of thousands of word
-  tokens in NLP literature), which should make relaxation easier here, not harder,
-  but this is an inference from vocabulary size rather than a directly verified
-  protein-specific result.
-- **Confidence-inflation shortcut, not fully closed by the KL anchor (2026-07-03).**
-  The critic only ever trains on hard (fully discrete) embeddings — both real and fake
-  — via the embed-the-real fix. At generator-update time it's asked to score a blend
-  that's 50% hard / 50% soft (`compute_soft_embeds`, `models.py:159`), where the soft
-  half is a probability-weighted average over the embedding matrix. The cheapest way
-  for the generator to raise its critic score isn't necessarily "produce a more
-  DNMT-like sequence" — it's to make its own output logits more peaked/confident at
-  the remasked positions, which mechanically pulls `soft_sequence` closer to a hard
-  one-hot embedding regardless of *which* token it's confident about. This is a
-  distribution-shift/reward-hacking risk distinct from the DRAKES-style collapse the
-  KL anchor already targets.
-  - The KL anchor (`compute_kl_anchor`) partially guards against this: sharpening
-    *away* from the frozen reference's distribution at a remasked position raises KL
-    and is penalized. But where the frozen reference is already confident at a given
-    position (common for MLM models on "easy" positions), sharpening toward that same
-    peak costs ~0 KL — so the exploit isn't blocked exactly where it would be
-    cheapest to pull off.
-  - **This failure mode is quiet.** Unlike gradient instability (NaNs, exploding
-    losses) or KL oscillation, confidence inflation wouldn't spike any metric
-    currently logged (`kl_loss`, `gen_grad_norm`, `unique_ratio`). It would just
-    slowly waste generator capacity on looking-more-certain rather than being-more-real.
-  - **Proposed diagnostic (not yet implemented):** log the average max-probability
-    (or entropy) of `gen_probs` at the remasked positions returned by
-    `compute_soft_embeds`, per generator-update step, in both training scripts. A
-    climbing average max-probability / falling entropy over training **without** a
-    corresponding improvement in downstream quality metrics (pLDDT, scAccuracy,
-    unique_ratio) would be the signature of this exploit. If observed, the fallback is
-    the same one already named for the input-type mismatch: switch to a
-    straight-through estimator at the critic-facing step (hard forward pass, soft
-    gradient backward) so the critic never scores a blurred input to begin with.
+**Stage 2: KL anchor.** Run `ouqv9wox` (2026-06-27, 5 epochs): `gen_grad_norm` > 0 again,
+but `kl_loss` oscillated 89 to 1236. That was the out-of-distribution input described in
+3.5, fixed in `c18c89a`.
+
+**Stage 3: seeded-mode validation after the fix** (2026-06-27, both 3 epochs, seeded,
+`n_critic=4`). Blind mode was not part of this validation (TODO 16).
+
+- **`xwres3cz`** (`lambda_kl=0`): `gen_grad_norm` > 0 from epoch 2, bounded around 0.1 to
+  30. No `kl_loss`, since `ref_protbert` is skipped at `lambda_kl=0`. `unique_ratio`
+  stayed at 1.0, but quality collapsed: `plddt` 0.74→0.50→0.36, `scAccuracy`
+  0.38→0.22→0.03, `progres` 0.91→0.59→0.50, `pairwise_tm` 0.76→0.28→0.20. The sequences
+  stayed diverse and became less protein-like.
+- **`ydsjq9f4`** (`lambda_kl=0.01`): `gen_grad_norm` > 0 from epoch 2, bounded around 0.3
+  to 2.4. `kl_loss` near 0 in epoch 1 (the generator is frozen and equals the
+  reference), then a bounded 0 to 4 range, three orders of magnitude below the pre-fix
+  range. `unique_ratio` 1.0; `plddt` 0.75→0.69→0.70, `scAccuracy` 0.38→0.40→0.42,
+  `progres` 0.92→0.87, `pairwise_tm` 0.75→0.64.
+
+The fix works: `gen_grad_norm` > 0, `kl_loss` bounded, `unique_ratio` never collapses.
+The `lambda_kl=0` run also shows the anchor is load-bearing for quality, not diversity.
+Without it the critic score keeps improving while structural plausibility craters.
+
+**Independent correctness check** (2026-07-22, `tests/check_kl_identity.py`). The runs
+above show `kl_loss` behaving plausibly, which does not prove `compute_kl_anchor` is
+bug-free: a wrong tensor, misaligned `remask_positions` or a skipped softmax could all
+still give a smooth curve. The script loads the checkpoint twice, as `generator` and as
+`ref_protbert`, and checks the identity `KL(P‖P) = 0`. With identical weights on the same
+masked input, `kl_loss = 5.1e-7`. A negative control with perturbed reference weights
+gives `12.9`, which rules out a test that passes only because the reference output is
+unused. The same pass confirmed `tokenizer.mask_token_id` (= 4 for this checkpoint) is
+consistent everywhere; `generate.py` had relied on a hardcoded default that matched by
+coincidence (fixed in `718e446`).
 
 ---
 
-## References
+## 6. Failure tripwires
+
+| Symptom | Meaning and response |
+|---|---|
+| `gen_grad_norm` stays ≈ 0 after the fix | The soft path is not wired into the graph. Check that the generator step calls the critic with `soft_embeds`, not hard-sampled `fake_data`. Epoch 1 is exempt (ProtBERT frozen). |
+| Critic real/fake logit gap stays saturated | Real and fake still differ in kind. Check that real sequences go through the same embedding matrix, not raw IDs. |
+| `kl_loss` oscillates wildly (89 to 1236) | The out-of-distribution input issue, resolved in `c18c89a`. If it returns, fall back to `--lambda_kl 0.0` to isolate clean adversarial dynamics and investigate. |
+| Critic loss oscillates or `unique_ratio` < 1.0 | Confirm the KL anchor is active (or raise `lambda_kl`), reduce `n_critic`, or test in seeded mode instead of blind. |
+| Memory blows up | Stay at K=1. Add gradient checkpointing only if K increases. |
+| Sequences score well on the critic but fail structural checks | Reward hacking, not a gradient-flow problem. Raise `lambda_kl`; leave the gradient path alone. |
+
+---
+
+## 7. Open risks / caveats
+
+- **No published paper matches this configuration** (ProtBERT generator, ProtBERT
+  critic, WGAN-GP, iterative masked refinement). The relaxation mechanism is well
+  supported by adjacent literature, but this exact setup will need real tuning.
+- **DRAKES and Soft-Di[M]O are not WGAN-GP studies.** DRAKES is reward fine-tuning of a
+  diffusion model, and Soft-Di[M]O is GAN-based distillation of a one-step generator.
+  Their mechanisms transfer soundly but are unverified in this exact combination.
+- **Small vocabulary.** About 25 to 30 amino-acid tokens, against tens of thousands of
+  word tokens in the NLP literature. That should make relaxation easier here, but it is
+  an inference from vocabulary size, not a verified protein-specific result.
+- **Confidence inflation is not fully closed by the KL anchor** (raised 2026-07-03). The
+  critic only trains on hard embeddings, real and fake, but at generator-update time it
+  scores a 50% hard / 50% soft blend. The cheapest way to raise that score is not to
+  produce a more DNMT-like sequence. It is to make the output logits peakier at the
+  re-masked positions, which pulls the soft blend toward a hard one-hot embedding no
+  matter which token the generator is confident about. This is a distribution-shift
+  exploit distinct from the DRAKES collapse.
+  - The KL anchor partly guards against it: sharpening *away* from the frozen
+    reference raises KL. Where the reference is already confident at a position (common
+    on "easy" positions), sharpening toward the same peak costs about 0 KL, so the
+    exploit is open exactly where it is cheapest.
+  - **The failure is quiet.** It would not spike `kl_loss`, `gen_grad_norm` or
+    `unique_ratio`. It would slowly waste generator capacity on looking certain instead of
+    being real.
+  - **Diagnostic (instrumented 2026-08-21, TODO 11):** `compute_confidence_metrics`
+    (`models.py:182`) logs `gen_max_prob` and `gen_entropy` at the re-masked positions on
+    every generator-update step, in both scripts. Climbing max-probability or falling
+    entropy without a matching rise in pLDDT, scAccuracy or `unique_ratio` is the
+    signature. No run has used it yet. If it shows up, the fallback is the straight-through
+    estimator at the critic-facing step (section 3.4).
+
+---
+
+## 8. Why this approach (literature summary)
+
+Making a discrete choice differentiable has three families of solutions, and a fourth
+hybrid:
+
+| Approach | Verdict here |
+|---|---|
+| **Soft embeddings** (`softmax(logits/T) @ E`) | **Chosen.** Cheapest to implement, lowest variance, and only second-order bias under concentrated logits, which a fine-tuned transformer produces. |
+| **Gumbel-Softmax** | Workable fallback. Adds a temperature-annealing hyperparameter on top of WGAN-GP's own sensitivity, and the `hard=True` variant has first-order bias. No clear advantage here. |
+| **REINFORCE / policy gradient** | **Rejected** for the adversarial term. WGAN-GP is already unstable, and score-function gradients add high variance. It only makes sense for a non-differentiable reward (e.g. an external structure oracle), as a separate PPO-style term with its own baseline and KL constraint, never as a replacement for the critic term. |
+| **Straight-through** (hard forward, soft backward) | Fallback, not implemented (section 3.4). First-order biased, but it removes the input-type mismatch. |
+
+The papers that shaped the decisions:
+
+- **DRAKES** (Wang et al., ICLR 2025) fine-tunes a masked discrete-diffusion protein
+  generator, close to this project's iterative refinement, by backpropagating a reward
+  through the sampling trajectory with Gumbel-Softmax and truncated backprop. Its
+  no-KL-anchor ablation is the 0.918 → 7.307 scRMSD collapse in section 3.5, the direct
+  warning that the anchor is not optional.
+- **Soft-Di[M]O** (Zhu et al., arXiv:2509.22925, 2025) uses the same soft-embedding
+  mechanism for GAN-based refinement of a masked-diffusion generator. It reports smoother
+  training and lower-variance discriminator logits than Gumbel straight-through, and
+  proves soft embeddings carry only second-order bias under concentrated logits. It also
+  reports mode collapse at a 0.95 initial mask ratio under GAN-only training, which is
+  why the fix was validated in seeded mode first, before blind mode's fully masked start.
+- **Text-GAN papers** (TextKD-GAN, LATEXT-GAN) document the input-type mismatch behind
+  section 3.2 and the need to interpolate the gradient penalty in embedding space.
+- **ProteinGAN** (Repecka et al., 2021) shows a WGAN-style GAN can generate functional
+  enzymes (24% of tested sequences soluble and active). It supports the overall approach but says nothing about a specific gradient fix.
+- **DRaFT** (Clark et al., ICLR 2024) and **MDNS** (2025) support truncated
+  backpropagation, starting at K=1. MDNS reports that unrestricted backprop through many
+  relaxed steps can mislearn the sampler.
+
+### References
 
 - Wang et al., "Fine-Tuning Discrete Diffusion Models via Reward Optimization with
   Applications to DNA and Protein Design" (DRAKES), arXiv:2410.13643, ICLR 2025
-- Zhu, Wang, Lathuilière, Kalogeiton, Soft-Di[M]O, arXiv:2509.22925, Sept 2025
+- Zhu, Wang, Lathuilière, Kalogeiton, Soft-Di[M]O, arXiv:2509.22925, 2025
 - Repecka et al., "Expanding functional protein sequence space using generative
-  adversarial networks" (ProteinGAN), *Nature Machine Intelligence* 3, 324–333, 2021
-- Haidar, Rezagholizadeh, Do-Omri, Rashid, "Latent Code and Text-based Generative
-  Adversarial Networks for Soft-text Generation" (LATEXT-GAN), NAACL-HLT 2019,
-  arXiv:1904.07293
+  adversarial networks" (ProteinGAN), *Nature Machine Intelligence* 3, 324-333, 2021
+- Haidar, Rezagholizadeh, Do-Omri, Rashid, LATEXT-GAN, NAACL-HLT 2019, arXiv:1904.07293
 - Haidar & Rezagholizadeh, TextKD-GAN, arXiv:1905.01976
-- Yu et al., SeqGAN, AAAI 2017
-- Nie et al., RelGAN, ICLR 2019
-- de Masson d'Autume et al., ScratchGAN, NeurIPS 2019
 - Clark et al., DRaFT, ICLR 2024
 - MDNS, arXiv:2508.10684, 2025
+- Yu et al., SeqGAN, AAAI 2017; Nie et al., RelGAN, ICLR 2019; de Masson d'Autume et
+  al., ScratchGAN, NeurIPS 2019
+- Bengio et al., "Estimating or Propagating Gradients Through Stochastic Neurons", 2013

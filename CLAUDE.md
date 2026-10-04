@@ -158,7 +158,7 @@ gan/
 ├── outputs/                   SLURM stdout/stderr logs (git-tracked)
 ├── envs/                      protgen-gan-env-v2.yml is the only valid spec (Py 3.12, PyTorch 2.5.1, CUDA 12.1);
 │                              *-export.yml are migration backups; not for use
-└── docs/                      HISTORY, TODO, INFRASTRUCTURE, GIT_WORKFLOW, ENV_MIGRATION, gradient-fix docs,
+└── docs/                      HISTORY, TODO, INFRASTRUCTURE, GIT_WORKFLOW, ENV_MIGRATION, GENERATOR_GRADIENT_FIX,
                                RUN_DOCUMENTATION; runs/ sweeps/ investigations/ hold per-run, per-sweep,
                                per-question writeups (see RUN_DOCUMENTATION.md)
 ```
@@ -247,8 +247,7 @@ Current standard: `n_critic = 8`, first epoch frozen.
 - `docs/HISTORY.md`: full project narrative. Read before suggesting experiments or judging what's been tried.
 - `docs/TODO.md`: full TODO list with item history (CLAUDE.md keeps only the open-item index). Read before picking up or closing an item.
 - `docs/GIT_WORKFLOW.md`: two-remote git flow and wandb offline sync, with agent notes at the bottom.
-- `docs/GENERATOR_GRADIENT_FIX.md`: staged plan for the non-differentiable-generator fix. Read before touching `models.py`, `loss.py`, or the training scripts on that issue.
-- `docs/GRADIENT_FIX_EXPLAINED.md`: conceptual companion to the above, no implementation detail.
+- `docs/GENERATOR_GRADIENT_FIX.md`: how the generator gets adversarial gradient (soft embeddings, KL anchor, embedding-space gradient penalty), explained from first principles, with run results, failure tripwires and open risks. Read before touching `models.py`, `loss.py`, or the training scripts on that issue.
 - `docs/ENV_MIGRATION.md`: Python 3.8 → 3.12 / PyTorch 2.4.1 → 2.5.1 migration. Read before touching env files or diagnosing version errors.
 - `docs/RUN_DOCUMENTATION.md`: convention for `docs/runs/`, `docs/sweeps/`, `docs/investigations/`. Read before starting a run/sweep and to write up results.
 
@@ -309,7 +308,7 @@ Open items:
 - 8/9 Retrain 2–3 epochs on best hyperparams, then full large-scale generation + eval
 - 10 Uniform top-k sampling · 15 Reconsider fixed 50% remask fraction
 - 11 Critic hard/soft embedding mismatch (`compute_confidence_metrics` instrumentation in place, unused so far)
-- 16 Validate blind mode under the gradient fix · 17 Straight-through: doc vs implementation drift
+- 16 Validate blind mode under the gradient fix · 17 Straight-through: implement as fallback or drop
 - 22 Held-out critic validation exists for `10p_train.py` only · 23 Re-evaluate eval pipeline (ProTrek, ESMFold2)
 - 24 Bare gradient-flow-only run (no KL anchor, no GP) as a clean baseline
 
