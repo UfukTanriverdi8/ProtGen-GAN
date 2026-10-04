@@ -131,6 +131,6 @@ full-scale training — `gen_grad_norm` remains healthy even under critic
 saturation that is now more severe and more persistent than previously observed,
 and this run's checkpoint (unlike the original's) actually saved to disk, so it
 is usable for downstream generation if needed. The critic-saturation-at-5.000
-phenomenon itself (item 20 in `CLAUDE.md`'s TODO) remains unexplained and, if
+phenomenon itself (item 20 in `docs/TODO.md`) remains unexplained and, if
 anything, this retry's earlier onset makes it a slightly higher-priority
 follow-up than before.

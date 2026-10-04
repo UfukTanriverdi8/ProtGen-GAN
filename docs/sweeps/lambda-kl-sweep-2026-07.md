@@ -16,14 +16,14 @@ Find and validate a lambda_kl value for the KL anchor (`compute_kl_anchor`,
 `models.py`) ahead of the next full-scale training run, now that the generator
 gradient-flow fix (`docs/GENERATOR_GRADIENT_FIX.md`) is confirmed working.
 
-- **Seeded mode only** (`10p_train.py`). Blind mode (TODO 16 in `CLAUDE.md`) is
+- **Seeded mode only** (`10p_train.py`). Blind mode (item 16 in `docs/TODO.md`) is
   out of scope for this sweep — validated separately on Anzu first.
 - **n_critic fixed at 4** throughout, not swept. Isolates lambda_kl's effect;
   n_critic is deferred to its own separate future sweep to avoid confounding
   two hyperparameters in one experiment.
 - Runs on MN5 (H100s). MN5 jobs are hard-capped at 3 days wall clock.
 
-### Prerequisite: pin temperature (implements CLAUDE.md TODO 14)
+### Prerequisite: pin temperature (implements `docs/TODO.md` item 14)
 
 `models.py:132` used to sample `temperature = min_temp + rand() * (max_temp -
 min_temp)` fresh every step (range `[0.8, 1.2]`), adding per-step noise to
@@ -123,7 +123,7 @@ this workload, adding further margin.
 
 ## Results
 
-**Correction (2026-07-30):** the temperature-pinning fix (`CLAUDE.md` TODO 14) that this
+**Correction (2026-07-30):** the temperature-pinning fix (`docs/TODO.md` item 14) that this
 sweep depended on to remove a confounding variable was incomplete. It correctly pinned
 temperature in the training-loop generation path, but missed `generate_fake_sequences`
 (`val_metrics.py`), which produced every sequence behind the quality metrics below
@@ -361,7 +361,7 @@ run isn't enough to trust it either way.
   sweep, confirmed now via both the MCP tool and the direct Python API — not an MCP-tool
   limitation as previously assumed (see the corrected correction note above). Worth checking
   `10p_train.py`'s `wandb.config.update()` call directly before the next sweep.
-- Critic saturation to a fixed loss value remains unexplained (CLAUDE.md TODO 20) and, per this
+- Critic saturation to a fixed loss value remains unexplained (`docs/TODO.md` item 20) and, per this
   retry, its onset timing is itself not reproducible across runs of identical hyperparameters —
   worth deprioritizing "which lambda_kl causes saturation" in favor of "why does the critic
   saturate at all, and why does the timing vary so much run-to-run."

@@ -147,7 +147,7 @@ saturation under lambda_kl=0.005 is not a deterministic function of the hyperpar
 setting alone — it can apparently be avoided or triggered by run-to-run randomness with
 these same fixed hyperparameters. This weakens confidence in attributing the earlier
 critic-saturation narrative (and by extension any lambda_kl-vs-lambda_kl comparison built on
-top of it, e.g. item 20 in CLAUDE.md's TODO) purely to lambda_kl choice, and argues for
+top of it, e.g. item 20 in `docs/TODO.md`) purely to lambda_kl choice, and argues for
 treating single-seed sweep runs as noisy signals rather than clean hyperparameter
 comparisons — multiple seeds per arm would be needed to separate the two effects with
 confidence.

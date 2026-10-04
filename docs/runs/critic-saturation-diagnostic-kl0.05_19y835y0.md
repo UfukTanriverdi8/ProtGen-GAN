@@ -7,7 +7,7 @@
 ## Config
 
 Config confirmed via `query_wandb_tool` GraphQL (the direct `run.config` field, not just
-`_wandb` metadata — see CLAUDE.md item 21 for background on that gap).
+`_wandb` metadata — see `docs/TODO.md` item 21 for background on that gap).
 
 | Param | Value |
 |---|---|
@@ -27,7 +27,7 @@ Config confirmed via `query_wandb_tool` GraphQL (the direct `run.config` field, 
 | loss_log_every | 25 |
 | num_eval_sequences | 30 |
 
-This is the `lambda_kl=0.05` arm of the critic-saturation diagnostic (CLAUDE.md TODO item 20),
+This is the `lambda_kl=0.05` arm of the critic-saturation diagnostic (`docs/TODO.md` item 20),
 re-running the lambda_kl sweep's Phase 2 config with the newly-added held-out critic
 validation tooling (`--holdout_size`, `--loss_log_every`) enabled.
 
@@ -93,7 +93,7 @@ including all the epochs where `critic_loss`/`*_score_std` are saturated/collaps
 generator starts training (step ~548) into a noisy band roughly 0.02-0.3 for the rest of
 training, with intermittent spikes (0.474 at step 2754, 0.348 at step 5937, 0.481 at
 step 7539). No sustained drift up or down — stays bounded in the 0-0.5 range described as
-healthy in the original lambda_kl=0.05 sweep finding (CLAUDE.md item 18).
+healthy in the original lambda_kl=0.05 sweep finding (`docs/TODO.md` item 18).
 
 **Quality metrics** (structural, `end`-tag only, one point per epoch) stay flat/noisy
 across all 15 epochs with no visible degradation trend, despite the critic saturating and

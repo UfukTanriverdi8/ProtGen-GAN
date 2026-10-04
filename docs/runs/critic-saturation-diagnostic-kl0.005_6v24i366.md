@@ -7,7 +7,7 @@
 ## Config
 
 Confirmed via `query_wandb_tool` GraphQL (the run's actual `config` field, not just `_wandb`
-client metadata — see CLAUDE.md item 21).
+client metadata — see `docs/TODO.md` item 21).
 
 | Param | Value |
 |---|---|
@@ -31,7 +31,7 @@ client metadata — see CLAUDE.md item 21).
 `holdout_eval_fakes: false` — confirmed `holdout_fake_score_mean/std` never fired for this
 run (queried directly, zero rows returned at any sampling density).
 
-This is the `lambda_kl=0.005` arm of the critic-saturation diagnostic (CLAUDE.md TODO item
+This is the `lambda_kl=0.005` arm of the critic-saturation diagnostic (`docs/TODO.md` item
 20), re-running the lambda_kl sweep's Phase 2 config with held-out critic validation tooling
 enabled. `max_train_seqs` was not passed (full ~52k-sequence pool minus the 200-sequence
 holdout).
@@ -119,7 +119,7 @@ pre-training, then epochs 0–14; `_step` ≈ 3, 538, 1076, 1614, 2152, 2690, 32
 whole run: it pins tightly from epoch2 through roughly epoch11 (10 epochs), and during that
 entire window both `train_real_score_std` and `holdout_real_score_std` collapse to ~1e-6–1e-5
 — several orders of magnitude below the pre-saturation and post-saturation values — matching
-the degenerate-collapse signature described in CLAUDE.md item 20 (critic output stopped being
+the degenerate-collapse signature described in `docs/TODO.md` item 20 (critic output stopped being
 a function of its input) rather than genuine convergence. The held-out real-sequence std
 tracks the training-pool std closely through this period, so the collapse is not an artifact
 of the critic memorizing training reals. Starting around epoch12 (step ~6300–6900), the run
