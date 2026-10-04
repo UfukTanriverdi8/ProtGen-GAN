@@ -3,7 +3,7 @@
 **Reconstructed from the meeting logs, code commits, and documentation of the project.**  
 **Last Updated: 24 August 2026**
 
-This document captures the full life of the project: every major architectural decision, what was learned from each phase, and every significant bug discovered. It is written as a research narrative rather than a changelog, because the most important things to preserve are not just what changed but why, and what the consequences were.
+This document captures the full life of the project: every major architectural decision, what was learned from each phase, and every significant bug discovered. It is written as a research narrative rather than a changelog, because the why and the consequences matter more than the list of changes.
 
 The project does not yet have a formal published name. "protgen-gan" is the working codename.
 
@@ -23,9 +23,9 @@ The project was presented as a poster at ISMB/ECCB 2025 in Liverpool and at HIBI
 
 The backbone chosen for the whole project was ProtBERT, a masked protein language model based on the BERT architecture pretrained on general protein datasets. The decision was to fine-tune it in two successive stages before using it in the GAN.
 
-**Stage 1 -- Broad enzyme pre-training.** ProtBERT was fine-tuned on a large-scale enzyme dataset of approximately 600,000 sequences derived from EC 2.1.1 transferases (methyltransferase-like enzymes broadly), filtered by mean ± 2×std over sequence lengths to remove outliers. The intent was to give the model a strong methyltransferase context before narrowing to the specific target family.
+**Stage 1: Broad enzyme pre-training.** ProtBERT was fine-tuned on a large-scale enzyme dataset of approximately 600,000 sequences derived from EC 2.1.1 transferases (methyltransferase-like enzymes broadly), filtered by mean ± 2×std over sequence lengths to remove outliers. The intent was to give the model a strong methyltransferase context before narrowing to the specific target family.
 
-**Stage 2 -- DNMT specialization.** The stage 1 checkpoint was then further fine-tuned on approximately 50,000 sequences corresponding to EC 2.1.1.37 (DNA cytosine-5-methyltransferase), sourced from UniProtKB/Swiss-Prot entries annotated with the IPR001525 domain.
+**Stage 2: DNMT specialization.** The stage 1 checkpoint was then further fine-tuned on approximately 50,000 sequences corresponding to EC 2.1.1.37 (DNA cytosine-5-methyltransferase), sourced from UniProtKB/Swiss-Prot entries annotated with the IPR001525 domain.
 
 **Fixed vs dynamic masking.** ProtBERT's original pretraining used a fixed 15% masking rate. During fine-tuning, a dynamic masking scheme was tested alongside it: at each training step the mask fraction was sampled from a mixture of Beta(6,6) and Beta(8,2) distributions, yielding an expected masking rate of approximately 58%. The dynamic scheme produced similar performance to fixed masking but was chosen for its better alignment with the demands of de novo generation, where the model would later need to fill in heavily masked sequences.
 
@@ -37,19 +37,19 @@ Both stages ran for 300 epochs each. Checkpoints were selected based on F1, accu
 
 With the fine-tuned ProtBERT checkpoint in hand, GAN development began.
 
-**Architecture decisions.** Two copies of the fine-tuned ProtBERT were used -- one as the generator and one as the critic. The generator uses its ProtBERT instance as-is, with no modifications. The critic augments its ProtBERT backbone with a feedforward classification head (a 4-layer MLP) to score sequences as real or fake. The training framework is WGAN-GP (Wasserstein GAN with gradient penalty).
+**Architecture decisions.** Two copies of the fine-tuned ProtBERT were used, one as the generator and one as the critic. The generator uses its ProtBERT instance as-is, with no modifications. The critic augments its ProtBERT backbone with a feedforward classification head (a 4-layer MLP) to score sequences as real or fake. The training framework is WGAN-GP (Wasserstein GAN with gradient penalty).
 
 **Generation approach.** The generator does not produce a sequence in a single forward pass. Instead it works iteratively: it starts from a masked sequence, runs ProtBERT to get logit predictions for all masked positions, keeps the top 10% most confident predictions, re-masks the rest, and repeats until the sequence is fully filled. The rationale is that building on the most confident predictions first yields more coherent sequences than filling randomly.
 
 **Two training modes were defined:**
 
-Seeded mode (also called 10p mode) splits the dataset in half -- one half for generator training, one for the critic. Generator inputs are real sequences with 90% of their tokens masked, leaving 10% as a "seed" that guides generation. The seed provides biological context.
+Seeded mode (also called 10p mode) splits the dataset in half: one half for generator training, one for the critic. Generator inputs are real sequences with 90% of their tokens masked, leaving 10% as a "seed" that guides generation. The seed provides biological context.
 
 Blind mode (also called full mode) gives the critic the entire dataset. The generator receives a fully masked sequence of a length sampled from the dataset distribution and must produce a sequence from scratch with no seed.
 
 **Early training instability.** The initial GAN training runs were highly unstable. Loss values were erratic, not converging to any meaningful value. Early investigations focused on gradient clipping (later removed), the loss function formulation, and ensuring the generation loop was producing varied outputs. wandb logging on MN5 was also problematic because MN5 has no internet access, requiring a manual offline-sync workflow via SFTP to Anzu.
 
-**First-epoch freezing.** An important early architectural decision was to freeze both ProtBERT instances during the first epoch and train only the classification head. Because the ProtBERT backbones were already heavily fine-tuned for DNMT specificity, their weights were well-optimized. The classification head started from random initialization and would produce garbage feedback to the generator if used immediately. Freezing ProtBERT during epoch 1 lets the classification head warm up before the adversarial game starts.
+**First-epoch freezing.** An early architectural decision was to freeze both ProtBERT instances during the first epoch and train only the classification head. Because the ProtBERT backbones were already heavily fine-tuned for DNMT specificity, their weights were well-optimized. The classification head started from random initialization and would produce garbage feedback to the generator if used immediately. Freezing ProtBERT during epoch 1 lets the classification head warm up before the adversarial game starts.
 
 The DrugGEN paper from the same lab (Nature Machine Intelligence 2025) provided relevant lessons during this phase. DrugGEN is a GAN-based de novo drug design system using graph transformers. Key transferable lessons: WGAN-GP is a known implementation trap worth verifying carefully; tracking uniqueness and novelty metrics throughout training rather than just loss would catch mode collapse early; transformer depth of 1 was optimal in DrugGEN and deeper backbones tend to be less stable.
 
@@ -86,15 +86,15 @@ After extensive training experiments without finding runs with significant struc
 
 **Pre-AF3 filtering.** Before AlphaFold3 analysis, sequences were filtered by length (≤300), pLDDT (≥0.8), Progres (≥0.9), scAccuracy (≥0.3), and sequence similarity (≤0.35). This reduced 60,000 sequences to a few hundred candidates.
 
-**AlphaFold3 on MN5.** AF3 inference was set up on MareNostrum5. The analysis used AF3 co-folding of each generated protein sequence with DNA and SAM (the cofactor involved in methylation). Rather than relying only on ipTM and pTM scores, a DNA-SAM binding distance metric was calculated -- the distance between the SAM molecule and the DNA in the folded structure. The Karaca Lab threshold: at least one distance value below 7 Å for the interaction to be considered meaningful. This was later relaxed to 7.25 Å to increase candidate count.
+**AlphaFold3 on MN5.** AF3 inference was set up on MareNostrum5. The analysis used AF3 co-folding of each generated protein sequence with DNA and SAM (the cofactor involved in methylation). Rather than relying only on ipTM and pTM scores, a DNA-SAM binding distance metric was calculated: the distance between the SAM molecule and the DNA in the folded structure. The Karaca Lab threshold: at least one distance value below 7 Å for the interaction to be considered meaningful. This was later relaxed to 7.25 Å to increase candidate count.
 
-**First evaluation batch results.** From 60,000 sequences after filtering and AF3 analysis, a small number of survivors emerged. All seeded mode. Blind mode contributed zero meaningful sequences -- consistent with the later-discovered mode collapse from the argmax bug.
+**First evaluation batch results.** From 60,000 sequences after filtering and AF3 analysis, a small number of survivors emerged. All seeded mode. Blind mode contributed zero meaningful sequences, consistent with the later-discovered mode collapse from the argmax bug.
 
-**Second evaluation batch.** A second batch of 120,000 sequences was generated from the same checkpoints. The pre-AF3 filter was relaxed -- Progres was removed as a filter criterion after it became clear it was a poor predictor of DNA-SAM binding proximity. scAccuracy was kept at ≥0.3. This produced 404 additional sequences for AF3 analysis, of which 8 returned errors.
+**Second evaluation batch.** A second batch of 120,000 sequences was generated from the same checkpoints. The pre-AF3 filter was relaxed: Progres was removed as a filter criterion after it became clear it was a poor predictor of DNA-SAM binding proximity. scAccuracy was kept at ≥0.3. This produced 404 additional sequences for AF3 analysis, of which 8 returned errors.
 
 **Key finding about Progres and scAccuracy.** The best surviving sequences (DNA-SAM distances of 5.27-6.68 Å) came from the relaxed-filter batch where both Progres and scAccuracy filters were removed. Sequences that passed strict Progres ≥ 0.9 did not outperform those that did not. This established that AlphaFold3 co-folding with binding distance is the only reliable functional filter, and Progres/scAccuracy should not be used as hard gates.
 
-**Survivors.** Across both evaluation batches, 9 unique sequences survived the full pipeline. All 9 came from seeded mode. The lead candidate was sequence 2508_len279 from the full_nc8_lrgen_5e-5_lrcrit_5e-4 checkpoint, with a DNA-SAM binding distance of 5.425 Å. This sequence was structurally validated by an external chemistry professor who confirmed DNMT-3a-like secondary structure with preserved hydrophilic interactions for SAM-mediated methylation. The true minimum distance in the eval set, 5.272 Å, actually belongs to a different sequence -- 2405_len258 from the 10p_nc8_lrgen_5e-6_lrcrit_5e-5 checkpoint -- which has not gone through chemist structural review or MD simulation. 30 AF3 error sequences from the 120k batch remain unevaluated and are potential candidates.
+**Survivors.** Across both evaluation batches, 9 unique sequences survived the full pipeline. All 9 came from seeded mode. The lead candidate was sequence 2508_len279 from the full_nc8_lrgen_5e-5_lrcrit_5e-4 checkpoint, with a DNA-SAM binding distance of 5.425 Å. This sequence was structurally validated by an external chemistry professor who confirmed DNMT-3a-like secondary structure with preserved hydrophilic interactions for SAM-mediated methylation. The true minimum distance in the eval set, 5.272 Å, actually belongs to a different sequence, 2405_len258 from the 10p_nc8_lrgen_5e-6_lrcrit_5e-5 checkpoint, which has not gone through chemist structural review or MD simulation. 30 AF3 error sequences from the 120k batch remain unevaluated and are potential candidates.
 
 **One unexpected finding.** One of the 9 survivors came from the fine-tuned ProtBERT baseline, not from any GAN checkpoint. This was uncomfortable, as the expectation was that the GAN training would outperform the baseline. In retrospect, given the bugs described below, this outcome was inevitable.
 
@@ -106,20 +106,20 @@ March 2026 was when the three most consequential bugs in the project were discov
 
 ---
 
-### Bug 1 — Argmax / Temperature Bug (models.py)
+### Bug 1: Argmax / Temperature Bug (models.py)
 
 **Discovery.** While analyzing why the 120k evaluation batch produced only 2 AF3 survivors despite 404 sequences entering the pipeline, it was found that 393 of the 731 total AF3-evaluated sequences were identical copies of the same sequence. All came from blind mode. Further investigation revealed that blind mode had only ever produced 2 distinct sequences across all its output.
 
-Tracing back through the generation pipeline to the txt output files confirmed the duplicates were not a CSV-building artifact -- they were present in the raw generation output. The source was in `models.py`, inside `Generator.generate()`:
+Tracing back through the generation pipeline to the txt output files confirmed the duplicates were not a CSV-building artifact; they were present in the raw generation output. The source was in `models.py`, inside `Generator.generate()`:
 
 ```python
 # The broken line:
 confidence, predicted_ids = probabilities.max(dim=-1)
 ```
 
-Temperature was applied to logits, softmax was run to produce a probability distribution, and then `.max()` was called -- which is pure argmax, completely ignoring the probability distribution. Temperature had been inert for every single run since the project started.
+Temperature was applied to logits, softmax was run to produce a probability distribution, and then `.max()` was called, which is pure argmax and ignores the probability distribution. Temperature had been inert for every run since the project started.
 
-**Consequences.** The generator was always operating at temperature=0, picking the single most confident token at every step with no randomness. In blind mode, where the only input is a fully masked sequence of a given length, this meant every sequence of the same length was filled identically. Blind mode produced exactly one sequence per length bucket. Seeded mode accidentally produced diversity only because different seeds produced different logit distributions -- the 10% seed was doing all the diversity work.
+**Consequences.** The generator was always operating at temperature=0, picking the single most confident token at every step with no randomness. In blind mode, where the only input is a fully masked sequence of a given length, this meant every sequence of the same length was filled identically. Blind mode produced exactly one sequence per length bucket. Seeded mode accidentally produced diversity only because different seeds produced different logit distributions: the 10% seed was doing all the diversity work.
 
 During GAN training, the critic was consistently seeing the same small set of fake sequences repeating. It quickly memorized them, critic loss collapsed to near zero in a few steps, and no meaningful adversarial dynamic ever developed.
 
@@ -127,7 +127,7 @@ During GAN training, the critic was consistently seeing the same small set of fa
 
 ---
 
-### Bug 2 — Gradient Penalty Bug (loss.py)
+### Bug 2: Gradient Penalty Bug (loss.py)
 
 **Discovery.** Identified during a code audit around the same time. In `compute_gradient_penalty()`, the interpolated embeddings were passed to the critic, but the critic's `dim==3` branch at the time skipped the ProtBERT transformer entirely and went straight to the classification head:
 
@@ -144,11 +144,11 @@ A secondary issue in the same function was `attention_mask = torch.ones(interpol
 
 ---
 
-### Bug 3 — Generator Gradient Flow (Architectural Issue)
+### Bug 3: Generator Gradient Flow (Architectural Issue)
 
 **Discovery.** Identified during the same code audit period. This is the most fundamental issue in the project and the one with the longest history.
 
-The generator's `generate()` method returns `input_ids` -- a `torch.long` tensor of discrete integer token IDs. In the generator update step of both training scripts:
+The generator's `generate()` method returns `input_ids`, a `torch.long` tensor of discrete integer token IDs. In the generator update step of both training scripts:
 
 ```python
 fake_data = generate_fakes_for_batch(...)   # returns torch.long
@@ -158,13 +158,13 @@ g_loss.backward()
 gen_optimizer.step()
 ```
 
-When `backward()` runs, it traces the computation graph back through the critic's layers, but then hits the integer `input_ids` and stops. Integer indices are not differentiable -- you cannot ask "how much did choosing token 203 rather than token 202 affect the loss?" because 203 and 202 are not adjacent on a continuous scale. PyTorch cannot propagate gradient through a discrete lookup index.
+When `backward()` runs, it traces the computation graph back through the critic's layers, but then hits the integer `input_ids` and stops. Integer indices are not differentiable: you cannot ask "how much did choosing token 203 rather than token 202 affect the loss?" because 203 and 202 are not adjacent on a continuous scale. PyTorch cannot propagate gradient through a discrete lookup index.
 
-The consequence is that `generator.protbert` receives a gradient of exactly zero on every generator update step. The only effect of `gen_optimizer.step()` is AdamW weight decay, which slowly erodes the fine-tuned weights. The generator was never trained adversarially. Every sequence ever generated came from the fine-tuned ProtBERT in whatever state it happened to be in -- GAN training epochs were irrelevant to generation quality.
+The consequence is that `generator.protbert` receives a gradient of exactly zero on every generator update step. The only effect of `gen_optimizer.step()` is AdamW weight decay, which slowly erodes the fine-tuned weights. The generator was never trained adversarially. Every sequence ever generated came from the fine-tuned ProtBERT in whatever state it happened to be in, so GAN training epochs were irrelevant to generation quality.
 
-This also explains why the best candidate (2508_len279) came from a GAN checkpoint but is structurally equivalent to what a fine-tuned ProtBERT would produce -- because it is exactly that.
+This also explains why the best candidate (2508_len279) came from a GAN checkpoint but is structurally equivalent to what a fine-tuned ProtBERT would produce, because it is exactly that.
 
-**Why it was not caught earlier.** The argmax bug was masking this bug completely. With argmax, the critic was seeing a tiny fixed set of repeating fake sequences. It memorized them immediately, critic loss went to zero, and loss curves looked stable. The loss curves that would have revealed the gradient bug -- a generator that never improves, an oscillating critic, no adversarial dynamic -- were hidden behind the degenerate behavior caused by argmax. Even if gradients had been flowing, the argmax fakes were so repetitive that the gradient signal from a saturated critic would have been near zero anyway. The two bugs covered for each other.
+**Why it was not caught earlier.** The argmax bug was masking this bug completely. With argmax, the critic was seeing a tiny fixed set of repeating fake sequences. It memorized them immediately, critic loss went to zero, and loss curves looked stable. The loss curves that would have revealed the gradient bug (a generator that never improves, an oscillating critic, no adversarial dynamic) were hidden behind the degenerate behavior caused by argmax. Even if gradients had been flowing, the argmax fakes were so repetitive that the gradient signal from a saturated critic would have been near zero anyway. The two bugs covered for each other.
 
 **Fix.** Replace discrete integer passing with a soft embedding pass-through during generator update steps. Instead of calling `generate()`, take the raw float logits from ProtBERT, apply softmax to get a probability distribution, and compute a weighted average over the embedding matrix:
 
@@ -178,7 +178,7 @@ g_loss = generator_loss(fake_scores)
 g_loss.backward()  # gradient flows all the way back to generator weights
 ```
 
-This preserves a continuous differentiable path from the loss back to the generator's weights. The `generate()` method for actual sequence output is unchanged -- discrete token selection is still used when producing sequences for evaluation.
+This preserves a continuous differentiable path from the loss back to the generator's weights. The `generate()` method for actual sequence output is unchanged: discrete token selection is still used when producing sequences for evaluation.
 
 ---
 
@@ -186,11 +186,11 @@ This preserves a continuous differentiable path from the loss back to the genera
 
 Beyond the three major bugs above, a Claude Code audit of the full codebase identified several additional issues. The most consequential:
 
-**BUG 4 (CRITICAL)** -- `compute_gradient_penalty` called with wrong signature in both training scripts. `loss.py` was updated to accept `real_mask` and `fake_mask` parameters, but the calling code in `10p_train.py:328` and `fully_masked_train.py:317` was never updated. Will crash at runtime with `TypeError`.
+**BUG 4 (CRITICAL):** `compute_gradient_penalty` called with wrong signature in both training scripts. `loss.py` was updated to accept `real_mask` and `fake_mask` parameters, but the calling code in `10p_train.py:328` and `fully_masked_train.py:317` was never updated. Will crash at runtime with `TypeError`.
 
-**BUG 5 (CRITICAL)** -- `calculate_plddt_scores_and_save_pdb` returns a tuple `(avg_score, scores_list)` but both training scripts treat it as a scalar and log it directly to wandb. Every pLDDT metric in every training run was logged as a tuple, not a float. All training pLDDT metrics in W&B are garbage.
+**BUG 5 (CRITICAL):** `calculate_plddt_scores_and_save_pdb` returns a tuple `(avg_score, scores_list)` but both training scripts treat it as a scalar and log it directly to wandb. Every pLDDT metric in every training run was logged as a tuple, not a float. All training pLDDT metrics in W&B are garbage.
 
-**BUG 7 (Significant)** -- `fully_masked_train.py` sets the attention mask during generation to exclude `[MASK]` tokens. Should exclude `[PAD]` tokens instead. Masking out `[MASK]` tokens prevents ProtBERT from attending to those positions as context, which is the opposite of what bidirectional attention needs.
+**BUG 7 (Significant):** `fully_masked_train.py` sets the attention mask during generation to exclude `[MASK]` tokens. Should exclude `[PAD]` tokens instead. Masking out `[MASK]` tokens prevents ProtBERT from attending to those positions as context, which is the opposite of what bidirectional attention needs.
 
 A handful of smaller issues (a dead temperature variable in evaluation sampling, an
 NaN guard immediately overwritten by an unsafe average, and noisy default debug logging)
@@ -220,7 +220,7 @@ Local machine is used for development, code editing, and light testing.
 
 Anzu is the Hacettepe BioDataSciLab GPU server (Ubuntu, multiple GPUs). Used for mid-scale evaluation runs, debugging, and as a staging point for MN5 transfers.
 
-MareNostrum5 (MN5) is the BSC supercomputer with thousands of H100s. Used for large GAN training runs and AlphaFold3 evaluation. MN5 has no internet access -- files are uploaded via SCP and downloaded via SFTP. W&B runs are logged offline on MN5 then downloaded to Anzu and synced from there.
+MareNostrum5 (MN5) is the BSC supercomputer with thousands of H100s. Used for large GAN training runs and AlphaFold3 evaluation. MN5 has no internet access: files are uploaded via SCP and downloaded via SFTP. W&B runs are logged offline on MN5 then downloaded to Anzu and synced from there.
 
 The Git workflow uses a two-remote setup: GitHub as origin, MN5 local repo as a second remote. Because MN5 cannot reach GitHub, changes are synced through local machine or Anzu as an intermediary.
 
@@ -233,8 +233,8 @@ With all nine bugs catalogued, the fixes were carried out in priority order. BUG
 float) were fixed first, since both were runtime-breaking or silently corrupting every
 logged metric. Bugs 6-9 (dead temperature variable in evaluation, wrong attention mask
 in blind mode, an overwritten NaN guard, and noisy debug logging) followed. A
-uniqueness-ratio metric was added to `run_evaluation()` -- a check cheap enough that it
-would have caught the argmax bug (Bug 1) on the very first run, had it existed then.
+uniqueness-ratio metric was added to `run_evaluation()`. The check is cheap enough that it
+would have caught the argmax bug (Bug 1) on the first run, had it existed then.
 
 The generator gradient-flow fix (Bug 3) was implemented in three stages: instrumenting
 `gen_grad_norm` to confirm the zero-gradient problem before touching anything, then
@@ -246,7 +246,7 @@ sequence, which is out-of-distribution for an MLM model and caused `kl_loss` to
 oscillate wildly (89-1236 across a 5-epoch run); this was fixed by re-masking 50% of
 the completed sequence before scoring, which brought `kl_loss` down to a stable 0-4
 range. Two reference runs (`xwres3cz`, `ydsjq9f4`) confirmed `gen_grad_norm > 0` and
-stable `kl_loss` for the first time in the project's history -- the generator was
+stable `kl_loss` for the first time in the project's history. The generator was
 finally receiving adversarial gradient. A standalone identity test
 (`tests/check_kl_identity.py`) independently verified the KL anchor's implementation
 via `KL(P‖P) = 0` plus a perturbed-weights negative control, rather than relying on
@@ -260,13 +260,13 @@ was pinned to a fixed `--temperature` flag to remove a confounding variable ahea
 hyperparameter comparisons.
 
 The 2026-07-24 pin only reached the training-loop generation path
-(`compute_soft_embeds`/`generate_fakes_for_batch`/`generate_fake_batch`) — it missed
+(`compute_soft_embeds`/`generate_fakes_for_batch`/`generate_fake_batch`); it missed
 `generate_fake_sequences` in `val_metrics.py`, which `run_evaluation()` uses to produce the
 sequences behind every quality metric (`plddt`/`scAccuracy`/`progres`/`pairwise_tm`/
 `unique_ratio`). That function kept drawing a fresh `uniform(0.8, 1.2)` temperature every fill
 step with no override parameter, so the entire lambda_kl sweep's quality metrics (both phases)
 were measured under an uncontrolled random temperature. `gen_grad_norm`/`kl_loss`/`critic_loss`/
-`generator_loss` were unaffected — they correctly used the pinned value throughout, so the
+`generator_loss` were unaffected: they correctly used the pinned value throughout, so the
 mechanistic case for `lambda_kl=0.05` stood. Closed 2026-07-30: `generate_fake_sequences` gained
 a `temperature` parameter, and both training scripts now pass `args.temperature` through to it.
 
@@ -277,22 +277,22 @@ would stay stable over a longer run. A two-phase `lambda_kl` sweep was run on MN
 (Phase 1: 5 epochs, five candidate values; Phase 2: 15 epochs, top two candidates) to
 answer both questions at once before committing to a full-scale training run.
 
-The sweep confirmed the gradient fix holds up at 15 epochs -- no NaNs, no mode
-collapse -- and settled on `lambda_kl=0.05` (Phase 2 reversed Phase 1's provisional
+The sweep confirmed the gradient fix holds up at 15 epochs, with no NaNs and no mode
+collapse, and settled on `lambda_kl=0.05` (Phase 2 reversed Phase 1's provisional
 pick of 0.005, once the longer horizon showed 0.05 kept the generator's gradient
-healthy after the critic saturated, where 0.005's did not). But the sweep's more
-important result may be a limitation it exposed rather than a value it found: quality
+healthy after the critic saturated, where 0.005's did not). The sweep also exposed a
+limitation: quality
 metrics plateau almost immediately in every run regardless of epoch count or
 `lambda_kl`, and the critic reliably saturates to a fixed loss value (`critic_loss`
 pinned at exactly 5.000) in nearly every arm. `lambda_kl` determines whether the
 generator's gradient survives that saturation, not whether the saturation happens.
 Full design, results, and per-run data: `docs/sweeps/lambda-kl-sweep-2026-07.md`. Why
-the critic saturates this way -- and whether it, not `lambda_kl`, is the real ceiling
-on generation quality -- was open at this point and worth investigating before the
+the critic saturates this way, and whether it rather than `lambda_kl` is the real ceiling
+on generation quality, was open at this point and worth investigating before the
 next full-scale run.
 
 A retry of Phase 2 then surfaced a bigger problem: neither training script pinned any
-random seed, so every run before 2026-07-31 -- this sweep included -- carried
+random seed, so every run before 2026-07-31 (this sweep included) carried
 unquantified run-to-run noise on top of whatever the hyperparameter was doing. This
 was caught because re-running `lambda_kl=0.005` with identical settings produced
 qualitatively different dynamics the second time. `lambda_kl=0.05` held up across two
@@ -301,7 +301,7 @@ hyperparameter conclusion in this project (LR search, n_critic search) lacks tha
 confirmation. A `--seed` flag (default 89) was added to fix this going forward.
 
 Pinning the seed explained *why* runs disagreed with each other, but not *why* the
-critic saturates at `critic_loss=5.000` in the first place -- and there was still no
+critic saturates at `critic_loss=5.000` in the first place, and there was still no
 way to tell whether that saturation was genuine convergence (critic still discriminates
 individual examples, means just converge) or degenerate collapse (critic stopped being
 a function of its input at all), since only mean scores were ever logged, never their
@@ -309,7 +309,7 @@ variance. On 2026-08-20, held-out critic validation tooling was added to `10p_tr
 to make that distinction checkable. A fixed slice of real sequences (`--holdout_size`,
 default 200) is now carved from `dnmt_full.txt`'s pool at startup, before the per-epoch
 dynamic gen/critic resplit ever sees it, using a dedicated seeded `torch.Generator`
-rather than a persisted file -- reproducible across runs with the same `--seed` without
+rather than a persisted file, so it is reproducible across runs with the same `--seed` without
 adding a second, independently-drifting data-split artifact (the codebase already has
 one: `file_formatter.py`'s dead train/val split is independent from its
 `dnmt_gen.txt`/`dnmt_critic.txt` split, so a revived `dnmt_val.txt` could silently
@@ -321,43 +321,43 @@ single batch.
 
 While implementing this, a second, unrelated bug was found: `mid_batch_idx` (meant to
 trigger a mid-epoch evaluation point) had been silently unreachable for any
-`n_critic >= 2` since its introduction -- it was computed as `len(gen_dl) // 2`, but
+`n_critic >= 2` since its introduction. It was computed as `len(gen_dl) // 2`, but
 `batch_number` (what it's compared against) only increments once per outer
 critic-then-generator cycle, and each cycle consumes `n_critic + 1` gen-batches. Every
 sweep run to date, including the entire lambda_kl sweep, only ever logged a
 `"baseline"` point once at the very start of training and an `"end"` point once per
-epoch -- the `"mid"` tag never fired despite the variable naming suggesting it did.
+epoch, and the `"mid"` tag never fired despite the variable naming suggesting it did.
 Fixed to compute against the actual outer-loop iteration count. `run_evaluation`'s
 expensive structural pipeline (ESMFold/scAccuracy/progres/pairwise_tm) was deliberately
 not reinstated at the mid-epoch trigger now that it can actually fire, to avoid
-silently inflating per-epoch compute cost on every future sweep -- only the cheap
+silently inflating per-epoch compute cost on every future sweep. Only the cheap
 holdout scoring runs there.
 
 The new tooling was verified with a 1-epoch, 200-sequence smoke test on Anzu: all new
 fields log correctly, the `"mid"` tag fires, and values reproduce identically across
-two independent runs with the same `--seed`. The actual question this tooling exists to
-answer -- whether score variance collapses in lockstep with `critic_loss` saturation --
-still needed a real-scale run taken long enough to hit saturation.
+two independent runs with the same `--seed`. The question this tooling exists to
+answer, whether score variance collapses in lockstep with `critic_loss` saturation,
+still needed a real-scale run long enough to hit saturation.
 
 That run came on 2026-08-20/21: the two Phase 2 finalists (`lambda_kl=0.005` and
 `lambda_kl=0.05`) were re-run for 15 epochs each with the new holdout tooling enabled.
-Both arms showed the same signature -- real and fake score standard deviations collapsing
+Both arms showed the same signature: real and fake score standard deviations collapsing
 to ~1e-5-1e-6 within the first few epochs, on both the training pool and the held-out
 set the critic never trained on. That rules out memorization as the explanation and
 confirms `critic_loss` pinning at 5.000 is genuine degenerate collapse (the critic
 becoming a constant function of its input), not benign convergence. Pulling the same
 number across all nine runs from the original `lambda_kl` sweep showed the same pinned
 value regardless of `lambda_kl`, so the collapse itself is architectural, not tied to
-that hyperparameter -- the mechanics point at `lambda_gp`, which is cheap for a
+that hyperparameter; the mechanics point at `lambda_gp`, which is cheap for a
 constant-output critic to satisfy.
 
 What `lambda_kl` does change is what happens after collapse. The `0.05` arm stayed
 flat and quiet for the full 15 epochs. The `0.005` arm, after the same initial collapse,
-went through an unexplained instability episode around epoch 12 -- `gen_grad_norm`
+went through an unexplained instability episode around epoch 12: `gen_grad_norm`
 spiked from a baseline near 0.1-0.5 up to 116, `kl_loss` spiked to 3.77, and
 `generator_loss` never recovered, climbing from a healthy -0.073 at epoch 11 to +5.94
 by epoch 15. This means the original sweep's case for `lambda_kl=0.05` was leaning in
-part on critic-derived signal recorded while the critic was already collapsed --
+part on critic-derived signal recorded while the critic was already collapsed, which is
 weaker ground than assumed at the time. The comparison's sturdier legs turn out to be
 the structural quality metrics, which stayed flat and comparable between arms, and this
 newer stability result: `0.05` reliably keeps the generator's gradient usable after
@@ -369,15 +369,15 @@ entirely independent of `critic_loss`'s uniform saturation.
 The same week, separately from the collapse question, a longer-standing open risk gained
 instrumentation to actually check it: the critic only ever trains on hard (discrete-token)
 embeddings but scores a 50/50 hard/soft blend during generator updates, and the generator
-could in principle be exploiting that mismatch -- inflating its own confidence to look
-better to the critic -- rather than genuinely improving. `compute_confidence_metrics` logs
+could in principle be exploiting that mismatch by inflating its own confidence to look
+better to the critic, rather than genuinely improving. `compute_confidence_metrics` logs
 `gen_max_prob`/`gen_entropy` at remasked positions on every generator-update step, wired
 into both training scripts. No run has used it yet, so whether reward-hacking is actually
 happening is still open; this only makes it measurable.
 
 One loose thread: `critic_loss` landing within a few thousandths of exactly 5.000 for
 every `lambda_kl` value tested is suspicious enough that it may not be pure
-architecture -- it could also be an error somewhere in the loss or gradient-penalty
+architecture; it could also be an error somewhere in the loss or gradient-penalty
 calculation. The next step is to strip training back to the bare gradient-flow fix,
 with the KL anchor and gradient penalty both removed, and see what adversarial dynamics
 look like without either stabilizer layered on top, before trusting any further
