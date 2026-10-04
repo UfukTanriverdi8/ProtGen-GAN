@@ -64,8 +64,7 @@ memorization as the explanation.
 **The collapse itself is universal, not `lambda_kl`-dependent.** `lambda_kl` only appears in
 the generator's loss (the KL anchor term) — it never appears anywhere in `critic_loss`. Both
 arms collapse via the identical mechanism regardless of `lambda_kl`'s value, consistent with
-this: whether collapse happens looks architectural (most plausibly tied to `lambda_gp`'s
-contribution being cheap to satisfy via a constant output), not a consequence of the swept
+this: whether collapse happens looks architectural (the pinned value is `lambda_gp`'s penalty on a constant critic; whether `lambda_gp` also causes the collapse is untested), not a consequence of the swept
 parameter.
 
 **What `lambda_kl` *does* change is what happens around the collapse.** The two arms diverge
@@ -128,9 +127,7 @@ run, so real/fake symmetry on the held-out set could not be checked here.
 ## Answer
 
 **Genuine degenerate collapse, confirmed in both arms.** The std-collapse signature, present on
-both training-pool and held-out real scores, rules out benign convergence. The collapse
-mechanism (tied to `lambda_gp`'s contribution to `critic_loss`, never `lambda_kl`) looks
-architectural rather than `lambda_kl`-dependent — both arms collapse via the identical pathway.
+both training-pool and held-out real scores, rules out benign convergence. The collapse is not `lambda_kl`-dependent (`lambda_kl` appears nowhere in `critic_loss`), and the pinned value is `lambda_gp`'s contribution to `critic_loss`; the cause itself is untested and looks architectural — both arms collapse via the identical pathway.
 
 **What *is* `lambda_kl`-dependent is downstream stability, not whether collapse occurs.**
 `lambda_kl=0.05` produces a boring, stable, permanently-collapsed critic for the entire run.

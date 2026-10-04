@@ -348,8 +348,8 @@ confirms `critic_loss` pinning at 5.000 is genuine degenerate collapse (the crit
 becoming a constant function of its input), not benign convergence. Pulling the same
 number across all nine runs from the original `lambda_kl` sweep showed the same pinned
 value regardless of `lambda_kl`, so the collapse itself is architectural, not tied to
-that hyperparameter; the mechanics point at `lambda_gp`, which is cheap for a
-constant-output critic to satisfy.
+that hyperparameter; the pinned value equals `lambda_gp` (a constant-output critic pays the full penalty, `lambda_gp` × (0−1)²), so
+whether `lambda_gp` also causes the collapse is untested.
 
 What `lambda_kl` does change is what happens after collapse. The `0.05` arm stayed
 flat and quiet for the full 15 epochs. The `0.005` arm, after the same initial collapse,

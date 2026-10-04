@@ -40,11 +40,7 @@ was lost — this checkpoint is not available for future generation runs.
 `_wandb` client/framework metadata (`cli_version`, `python_version`, etc.) via both
 `get_run_history_tool` and a direct `query_wandb_tool` GraphQL query — no
 run-specific keys (`lambda_kl`, `lr_gen`, etc.) are surfaced through either tool.
-This matches the known gap already documented and corrected-for in
-`docs/sweeps/lambda-kl-sweep-2026-07.md` (Results section, 2026-07-25 correction):
-the actual hyperparameters were confirmed present and correct in the raw synced
-`offline-run-*/files/config.yaml` on Anzu — nothing was lost in offline logging or
-sync, only in how these MCP tools surface the `config` field for this project. The
+The 2026-07-25 explanation (an MCP-only limitation) was wrong. Root cause, found 2026-07-31 and fixed in commit `85c1a8e`: offline mode never wrote `wandb.config.update()` values into `config.yaml`, so the field was empty at the source (see `docs/sweeps/lambda-kl-sweep-2026-07.md`, Results section). The
 values above are backfilled from the run name (`kl-sweep-p2-kl0.05`) and the sweep
 design doc's fixed-parameter table, per the same convention used for every Phase 1
 run doc — treat as unverified-by-wandb-API but not fabricated.

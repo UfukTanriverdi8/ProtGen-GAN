@@ -73,10 +73,7 @@ min_temp)` fresh every step (range `[0.8, 1.2]`), adding per-step noise to
 Top-2 lambda_kl values from Phase 1 (selection criteria below), re-run with
 `n_epochs=15`, same fixed params, full dataset.
 - SLURM array job (`--array=1-2`).
-- Script: `slurms/sweeps/lambda_kl_sweep_p2.sh` (scaffolded with placeholder
-  `kl_list=(FILL_ME_1 FILL_ME_2)` — replace with the top-2 lambda_kl values
-  once Phase 1's "Winner selection reasoning" below is filled in; do not
-  submit as-is).
+- Script: `slurms/sweeps/lambda_kl_sweep_p2.sh` (`kl_list=(0.005 0.05)`, the Phase 1 top 2).
 - wandb run names: `kl-sweep-p2-kl<value>` for each of the 2 winners.
 
 ### Selection criteria
