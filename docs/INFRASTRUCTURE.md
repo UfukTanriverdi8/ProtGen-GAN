@@ -49,3 +49,24 @@ sections for the two-remote git setup used to sync code to/from MN5.
 
 No external GPU — training is impossible here. Used for dev, edits, review, and
 small local checks only.
+
+## MN5 packed conda environment (migration complete 2026-07-17)
+
+The `protgen-gan` env (`envs/protgen-gan-env-v2.yml`) is identical on Anzu and MN5, packed with
+`conda-pack` and transferred via SCP since MN5 has no internet for a normal conda install.
+
+- Install path: `/gpfs/projects/etur29/ufuk/envs/protgen-gan`
+- Activate with the env's own script, **not** `conda activate`:
+  `source /gpfs/projects/etur29/ufuk/envs/protgen-gan/bin/activate`
+- Never mix `conda activate`/`deactivate` with this env on MN5 — the two mechanisms partially clobber
+  `CONDA_PREFIX`/`PATH` and deactivation silently fails. Use a fresh shell instead.
+- SLURM scripts already use the packed env; see `slurms/*.sh`.
+
+**`progres` database files:** `progres` auto-downloads its trained model + pre-embedded databases
+(~830MB) from Zenodo on first use — this fails on MN5 (no internet). These files were manually
+copied from Anzu (where they already existed as a side effect of local eval runs) via `rsync`
+into MN5's `PROGRES_DATA_DIR` (`/gpfs/projects/etur29/ufuk/progres/`), preserving the
+`trained_models/`, `databases/`, and `chainsaw/model_v3/` subdirectory structure plus each file's
+`.pt.okay` marker (which tells `progres` to skip re-downloading). If this directory is ever lost
+or `progres`'s `zenodo_record`/`database_subdir` version bumps, re-run the same rsync from Anzu
+rather than trying to download directly on MN5.

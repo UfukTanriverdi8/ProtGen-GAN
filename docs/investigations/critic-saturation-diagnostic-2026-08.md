@@ -1,7 +1,7 @@
 # Critic-Saturation Diagnostic
 
 **Started:** 2026-08-20
-**Question:** Does `critic_loss` saturating at exactly `5.0000` (CLAUDE.md item 20) reflect
+**Question:** Does `critic_loss` saturating at exactly `5.0000` (`docs/TODO.md` item 20) reflect
 genuine critic convergence, or degenerate collapse (the critic becoming a constant function
 of its input) — and is whichever answer holds universal/architectural, or dependent on
 `lambda_kl`?
@@ -206,4 +206,28 @@ epoch count.
   above: universal `critic_loss` collapse confirmed across all 9 runs; `gen_grad_norm` health
   is `lambda_kl`-dependent with a ~19x spread and a reproducibility split matching
   `lambda-kl-sweep-2026-07.md`'s existing note on `0.005`.
-- Update CLAUDE.md item 20 with this investigation's answer (separate step).
+- Update `docs/TODO.md` item 20 with this investigation's answer (separate step).
+
+## Held-out critic validation: implementation notes
+
+Moved from `docs/TODO.md` item 22 (implemented 2026-08-20, `10p_train.py` only).
+
+- `--holdout_size` (default 200) reserves that many sequences from `dnmt_full.txt`'s pool at load time,
+  before `get_dynamic_dataloaders`'s per-epoch reshuffle ever sees them. The split is carved in-script
+  via a dedicated seeded `torch.Generator` rather than a persisted file, so it stays reproducible across
+  runs with the same `--seed` without adding a second, independently-drifting data-split artifact. The
+  codebase already has one such artifact: `file_formatter.py`'s dead train/val split is independent from
+  its `dnmt_gen`/`dnmt_critic` split, so a revived `dnmt_val.txt` could silently overlap `dnmt_critic.txt`.
+- Because held-out indices are `perm[:holdout_size]` from a seeded permutation, two runs with the same
+  `--seed` and same effective pool size (same `--max_train_seqs`) get *nested* holdout sets when
+  `--holdout_size` differs: the smaller holdout is a prefix subset of the larger, not a disjoint set, and
+  the sets are not identical. `holdout_*` metrics are therefore not directly comparable across arms with
+  different `--holdout_size`; hold it constant across a sweep.
+- Shrinks `10p_train.py`'s effective training pool by `holdout_size` relative to every prior run
+  (<1% at the default against ~52k sequences); noted in the flag's `help=` text.
+- `--holdout_eval_fakes` optionally also scores fresh generator output against the held-out set for
+  real/fake symmetry.
+- WGAN-GP `critic_loss` is unbounded, so a held-out version lacks the classic "val loss diverges from
+  train loss" signature; it answers the same saturation question with a different-looking curve.
+- Not done: `fully_masked_train.py` (blind mode) has no equivalent, deferred since blind mode isn't
+  validated (TODO 16). The unified-script merge (QoL 5) was also deliberately not bundled in.

@@ -148,24 +148,31 @@ git push mn5 main
 
 ---
 
-## wandb Sync Workflow (related, not git)
+## wandb Sync Workflow (MN5 → Anzu → cloud)
+MN5 has no internet. wandb runs are logged offline, then synced from Anzu once transferred over.
+Current flow (as of 2026-07-25), driven by two shell aliases on Anzu — not a Claude Code skill,
+since the actual sync/transfer steps must be run by a human with MN5 SSH access:
 
-MN5 has no internet so wandb runs are logged offline. To upload them:
-
-```bash
-# On MN5 — find your offline run directory
-ls wandb/offline-run-*/
-
-# Download to Anzu via SFTP
-sftp username@mn5.bsc.es
-> get -r /path/to/wandb/offline-run-TIMESTAMP ./
-
-# On Anzu — sync to wandb cloud
-wandb sync ./offline-run-TIMESTAMP
-```
-
-This is separate from git but follows the same mediator pattern: MN5 produces the data,
-Anzu forwards it to the outside world.
+1. **Stage on MN5:** once a run finishes, move its `wandb/offline-run-*/` directory into
+   `wandb/departure/` before pulling — keeps in-progress runs untouched (never rsync a
+   `.wandb` file mid-write) and gives explicit control over what gets pulled next.
+2. **Pull run directories:** `get-mn5-wandb-runs` alias — rsyncs everything in
+   `wandb/departure/` on MN5 to `/home/ufuk/protgen/mn5/arrivals/` on Anzu.
+3. **Pull SLURM logs:** `get-mn5-logs` alias — rsyncs the whole `outputs/` folder from MN5 to
+   this repo's `outputs/` on Anzu (git-tracked; a resubmitted job with the same
+   `#SBATCH --output=` pattern will overwrite the old log file, so commit before resubmitting
+   if you want the prior run's log preserved in history).
+4. **Identify which folder is which run:** offline-run folder names
+   (`offline-run-<timestamp>-<run_id>`) don't encode the human-readable `run_name` and the
+   `run_id` isn't known until MN5 assigns it — but each array task's `.err` log (from step 3)
+   contains a `wandb: Run data is saved locally in <path>` line, and the SLURM script's
+   `kl_list`-style array already gives a static array-task-id → `run_name` mapping. Combining
+   the two identifies every folder without needing to open `config.yaml` or guess.
+5. **Sync to wandb cloud:** `wandb sync` each folder in `arrivals/` (a simple loop over
+   `arrivals/offline-run-*/` — no dedicated tooling needed for this step).
+6. **Document (optional):** once synced, the `wandb-run-reviewer` subagent (see Claude Code
+   Automation in CLAUDE.md) can pull each run's full history via wandb MCP and write a
+   `docs/runs/<run_name>_<run_id>.md` file per `RUN_DOCUMENTATION.md`'s convention.
 
 ---
 
