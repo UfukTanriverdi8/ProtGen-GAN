@@ -192,9 +192,10 @@ epoch count.
 
 ## Next steps
 
-- ~~Test whether `lambda_gp=5` is too strong~~ — in progress: `lambda_gp` diagnostic sweep
-  (`slurms/investigations/lambda_gp_diagnostic.sh`, `gp_list=(0 0.1 1 10)`, `lambda_kl=0.05`
-  fixed, 8 epochs, `--holdout_size 200`) launched 2026-08-21 on MN5, results pending.
+- ~~Test whether `lambda_gp=5` is too strong~~ done (ran 2026-08-21, documented 2026-12-21), see
+  `docs/investigations/lambda-gp-diagnostic-2026-08.md`. The critic collapsed at `lambda_gp` 0,
+  0.1, 1, and 10 (`lambda_kl=0.05`, 8 epochs), so `lambda_gp` does not cause the collapse. The
+  collapse starts within about 100 steps after the unfreeze, and its cause is still unknown.
 - Directly test the AdamW post-flat-region-overshoot hypothesis for the epoch-12 event (e.g.
   log/inspect optimizer second-moment statistics, or compare against a different optimizer/eps
   setting) rather than leaving it as an inference from ordering alone.
@@ -203,7 +204,7 @@ epoch count.
   above: universal `critic_loss` collapse confirmed across all 9 runs; `gen_grad_norm` health
   is `lambda_kl`-dependent with a ~19x spread and a reproducibility split matching
   `lambda-kl-sweep-2026-07.md`'s existing note on `0.005`.
-- Update `docs/TODO.md` item 20 with this investigation's answer (separate step).
+- ~~Update `docs/TODO.md` item 20 with this investigation's answer~~ done (2026-12-21).
 
 ## Held-out critic validation: implementation notes
 
