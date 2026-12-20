@@ -178,6 +178,31 @@ def parse_args():
         "are deleted right after each new checkpoint finishes writing. Set to 0 to keep "
         "all checkpoints (old behavior).",
     )
+    parser.add_argument(
+        "--critic_unfreeze_epoch",
+        type=int,
+        default=1,
+        help="0-based epoch at which the critic's ProtBERT backbone starts training. "
+        "Default 1 (start of epoch 2) reproduces the previously hardcoded behavior. "
+        "-1 = never (head-only critic for the whole run).",
+    )
+    parser.add_argument(
+        "--gen_unfreeze_epoch",
+        type=int,
+        default=1,
+        help="0-based epoch at which the generator's ProtBERT starts training. Default 1 "
+        "(start of epoch 2) reproduces the previously hardcoded behavior. -1 = never "
+        "(generator frozen for the whole run).",
+    )
+    parser.add_argument(
+        "--critic_lr_after_warmup",
+        type=float,
+        default=None,
+        help="Critic learning rate from the start of epoch 2 on, applied in every "
+        "configuration regardless of when the backbone unfreezes. Default: --lr_critic "
+        "(the 1e-5 warm-up LR to --lr_critic jump of earlier runs). Set 1e-5 to remove "
+        "the jump.",
+    )
     return parser.parse_args()
 
 
@@ -318,6 +343,13 @@ wandb.init(
         "holdout_size": args.holdout_size,
         "holdout_eval_fakes": args.holdout_eval_fakes,
         "loss_log_every": args.loss_log_every,
+        "critic_unfreeze_epoch": args.critic_unfreeze_epoch,
+        "gen_unfreeze_epoch": args.gen_unfreeze_epoch,
+        "critic_lr_after_warmup": (
+            args.critic_lr_after_warmup
+            if args.critic_lr_after_warmup is not None
+            else args.lr_critic
+        ),
     },
 )
 
@@ -408,9 +440,26 @@ def freeze_protbert(model, freeze=True):
         p.requires_grad = not freeze
 
 
+def term_grad_norm(term, params):
+    """Pre-clip L2 norm of d(term)/d(params), measured without touching any .grad.
+
+    Returns 0.0 when the term has no gradient path (for example the KL term when the
+    generator is frozen) or when there are no trainable params. Keeps the graph alive
+    so the real g_loss.backward() still works afterwards.
+    """
+    if term is None or not term.requires_grad or not params:
+        return 0.0
+    grads = torch.autograd.grad(term, params, retain_graph=True, allow_unused=True)
+    return sum(g.norm().item() ** 2 for g in grads if g is not None) ** 0.5
+
+
 # ---------------- before training loop ----------------
 warmup_head_lr = 1e-5  # head trains fast for 1 epoch
-true_critic_lr = args.lr_critic
+critic_lr_after_warmup = (
+    args.critic_lr_after_warmup
+    if args.critic_lr_after_warmup is not None
+    else args.lr_critic
+)
 
 # freeze both backbones
 freeze_protbert(generator, freeze=True)
@@ -419,9 +468,6 @@ freeze_protbert(critic, freeze=True)
 # optional: make the head a bit faster for the warm-up epoch
 for pg in critic_optimizer.param_groups:
     pg["lr"] = warmup_head_lr
-
-# flag so we un-freeze later
-unfreeze_done = False
 
 
 # ------------------------------------------------------------
@@ -586,16 +632,20 @@ for epoch in range(n_epochs):
     epoch_c_loss_sum = 0.0
     epoch_g_loss_sum = 0.0
 
-    # ----------------- unfreeze ProtBERT after the first epoch -----------------
-    if epoch == 1 and not unfreeze_done:
-        freeze_protbert(generator, freeze=False)
-        freeze_protbert(critic, freeze=False)
-
-        # drop critic LR to the long-term value
+    # ----------------- epoch-boundary schedule -----------------
+    # The critic LR leaves its warm-up value at the start of epoch 2 in every
+    # configuration. Each backbone then unfreezes at its own epoch (defaults: both at
+    # epoch index 1, which reproduces the earlier all-at-once behavior).
+    if epoch == 1:
         for pg in critic_optimizer.param_groups:
-            pg["lr"] = true_critic_lr
-
-        unfreeze_done = True
+            pg["lr"] = critic_lr_after_warmup
+        print(f"Critic LR set to {critic_lr_after_warmup:g} at start of epoch 2")
+    if epoch == args.critic_unfreeze_epoch:
+        freeze_protbert(critic, freeze=False)
+        print(f"Critic backbone unfrozen at start of epoch {epoch + 1}")
+    if epoch == args.gen_unfreeze_epoch:
+        freeze_protbert(generator, freeze=False)
+        print(f"Generator backbone unfrozen at start of epoch {epoch + 1}")
 
     while True:
         critic_loss_val = 0.0
@@ -720,6 +770,8 @@ for epoch in range(n_epochs):
             {"gen_max_prob": gen_max_prob.item(), "gen_entropy": gen_entropy.item()}
         )
         fake_scores = critic(soft_embeds, attention_mask=attn_mask_fake)
+        adv_loss = generator_loss(fake_scores)
+        kl_term = None
         if lambda_kl > 0:
             kl_loss = compute_kl_anchor(
                 gen_probs,
@@ -729,12 +781,26 @@ for epoch in range(n_epochs):
                 temperature,
                 remask_positions,
             )
-            g_loss = generator_loss(fake_scores) + lambda_kl * kl_loss
+            kl_term = lambda_kl * kl_loss
+            g_loss = adv_loss + kl_term
             wandb.log({"kl_loss": kl_loss.item()})
         else:
-            g_loss = generator_loss(fake_scores)
+            g_loss = adv_loss
 
         if not (torch.isnan(g_loss) or torch.isinf(g_loss)):
+            # Gradient split (measurement only): size of the critic's push and of the
+            # KL anchor's push on the generator, separately, at the logged steps.
+            if args.loss_log_every > 0 and batch_number % args.loss_log_every == 0:
+                split_params = [
+                    p for p in generator.protbert.parameters() if p.requires_grad
+                ]
+                adv_gn = term_grad_norm(adv_loss, split_params)
+                kl_gn = term_grad_norm(kl_term, split_params)
+                wandb.log({"gen_grad_norm_adv": adv_gn, "gen_grad_norm_kl": kl_gn})
+                print(
+                    f"[grad-split] epoch {epoch + 1} batch {batch_number}: "
+                    f"adv={adv_gn:.4g} kl={kl_gn:.4g}"
+                )
             g_loss.backward()
             gen_grad_norm = (
                 sum(
