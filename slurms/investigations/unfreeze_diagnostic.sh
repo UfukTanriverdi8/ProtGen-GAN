@@ -84,22 +84,42 @@ seed=${seed_list[$seed_i]}
 # Construct a run name
 run_name="unfreeze-diag-${arm}-s${seed}"
 
-python 10p_train.py \
-  --n_critic    4 \
-  --lambda_gp   $lambda_gp \
-  --lambda_kl   $lambda_kl \
-  --lr_gen      5e-6 \
-  --lr_critic   5e-5 \
-  --temperature 1.0 \
-  --n_epochs    8 \
-  --batch_size  8 \
-  --num_eval_sequences 30 \
-  --holdout_size 200 \
-  --holdout_eval_fakes \
-  --loss_log_every 25 \
-  --critic_unfreeze_epoch $crit_ep \
-  --gen_unfreeze_epoch    $gen_ep \
-  --critic_lr_after_warmup $lr_after \
-  --seed        $seed \
-  --run_name    $run_name \
-  --wandb_tags  unfreeze-diagnostic,seeded
+run_train() {
+  python 10p_train.py \
+    --n_critic    4 \
+    --lambda_gp   $lambda_gp \
+    --lambda_kl   $lambda_kl \
+    --lr_gen      5e-6 \
+    --lr_critic   5e-5 \
+    --temperature 1.0 \
+    --n_epochs    8 \
+    --batch_size  8 \
+    --num_eval_sequences 30 \
+    --holdout_size 200 \
+    --holdout_eval_fakes \
+    --loss_log_every 25 \
+    --critic_unfreeze_epoch $crit_ep \
+    --gen_unfreeze_epoch    $gen_ep \
+    --critic_lr_after_warmup $lr_after \
+    --seed        $seed \
+    --run_name    $run_name \
+    --wandb_tags  unfreeze-diagnostic,seeded
+}
+
+# Startup retry. The first submission (job 50352817) waited about 12.5 hours in the queue, then
+# all 27 tasks died within a minute on 11 different nodes with the same GPFS read error
+# (ImportError ... math.cpython-312 ... Input/output error) before any training code ran. The
+# file was readable again right after. So a run that fails within the first 5 minutes is retried
+# up to 3 times, 60 s apart. A failure after more than 5 minutes is a real failure and is not
+# retried, so a broken run never loops.
+for attempt in 1 2 3; do
+    t0=$SECONDS
+    run_train && exit 0
+    rc=$?
+    echo "Training exited with code $rc after $(( SECONDS - t0 )) s (attempt $attempt of 3)" >&2
+    if (( SECONDS - t0 > 300 )); then
+        exit $rc
+    fi
+    sleep 60
+done
+exit $rc
