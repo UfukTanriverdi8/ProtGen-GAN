@@ -89,6 +89,10 @@ Moved out of CLAUDE.md (which keeps a short index of open items).
     post-collapse stability (`0.05` flat, `0.005` unstable at epoch 12). The cause is unknown. The collapse
     starts within about 100 steps after the unfreeze. Follow-ups: `docs/investigations/critic-saturation-diagnostic-2026-08.md`,
     `docs/investigations/lambda-gp-diagnostic-2026-08.md`.
+    Trigger found (2026-12-22, 9 arms x 3 seeds): the collapse starts when the critic ProtBERT unfreezes.
+    It happens with a frozen generator, with no gradient penalty and with no KL anchor, and never happens
+    when the critic ProtBERT stays frozen. The reason is still unknown. See
+    `docs/investigations/unfreeze-diagnostic-2026-12.md`.
 
 21. ~~wandb `config` field empty for offline runs~~ ✅ Fixed (2026-07-31, commit `85c1a8e`):
     hyperparameters now passed via `wandb.init(config={...})`. Trail: `docs/sweeps/lambda-kl-sweep-2026-07.md`.
