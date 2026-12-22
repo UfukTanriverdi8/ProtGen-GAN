@@ -121,11 +121,12 @@ In staged-crit, the generator trains for two epochs before the critic unfreezes.
 
 We did not test any of these ideas.
 
+- Load the epoch-8 critic checkpoints of base (collapsed) and gen-only (alive), and compare them with the starting critic. Measure how much the hidden states vary between sequences at each layer, and what the head receives and outputs. This shows whether the whole backbone, only the pooled output, or only the head is dead. It needs no training.
+- Unfreeze the critic ProtBERT from the first batch with `--critic_unfreeze_epoch 0`. We expect an early collapse, because the collapse followed the unfreeze by a similar number of batches in staged-crit, where the head had three epochs of warmup.
 - The critic ProtBERT starts to train at the full LR, with empty Adam state and no warmup. A long warmup, or a backbone LR far below 1e-5, can show whether the first updates cause the collapse.
 - Unfreeze only the top layers of the critic ProtBERT. Test whether the collapse still happens.
 - Keep the critic ProtBERT frozen for the whole run, as in gen-only, and use the head as the critic. This critic stays alive and has a small positive holdout gap. It gives the generator a large gradient, but it did not improve the structure scores. A live critic alone is not enough.
 - Adam rescales gradients, so a tiny and steady critic gradient can still move the generator. This can explain the drift in base-kl0. Log the size of the generator update at each step to test it.
-- Train the unfrozen critic against a fixed set of generated sequences, with no generator. This shows whether the collapse is a training problem of the critic alone.
 
 ## Runs involved
 
