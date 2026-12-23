@@ -1,7 +1,7 @@
 # protgen-gan - Entire History
 
 Reconstructed from the meeting logs, code commits, and documentation of the project.  
-Last Updated: 24 August 2026
+Last Updated: 24 December 2026
 
 This document records every major architectural decision, what each phase taught, and every significant bug discovered. It is written as a research narrative because the reasons for each change and their consequences matter more than the list of changes.
 
@@ -385,3 +385,19 @@ calculation. The next step is to strip training back to the bare gradient-flow f
 with the KL anchor and gradient penalty both removed, and see what adversarial dynamics
 look like without either stabilizer layered on top, before trusting any further
 diagnostics built on the current loss formulation.
+
+## Phase 7: Why the Critic Collapses (August - December 2026)
+
+The critic collapse found in Phase 6 became the main question of the project. Four investigations ran between August and December 2026. Each one ruled out a cause and narrowed the question. Their reports are in `docs/investigations/`.
+
+The lambda_gp diagnostic (`lambda-gp-diagnostic-2026-08.md`) trained four arms with lambda_gp at 0, 0.1, 1 and 10 (MN5 job 44893327, seed 89, runs from 2026-08-21, report written in December). The critic collapsed in all four within about 100 steps after the epoch 1 to epoch 2 boundary, where both ProtBERT models unfreeze. In every arm the pinned critic loss ended at the value of lambda_gp, because a critic with a constant output pays the full penalty. So lambda_gp does not cause the collapse. The earlier lambda_gp=5 run `19y835y0` collapsed much later (about step 1820), and that is still unexplained.
+
+The unfreeze diagnostic (`unfreeze-diagnostic-2026-12.md`) ran 9 arms with 3 seeds each on MN5 (job 50369370, 2026-12-21). The first submission (job 50352817) died within a minute on a temporary GPFS read error on MN5, before any training code ran, and the script now retries a run that fails in its first 5 minutes. The arms pulled apart the three changes at the epoch 2 boundary: the critic unfreeze, the generator unfreeze and the jump in critic learning rate. The critic collapsed whenever its own ProtBERT started to train, 25 to 288 batches later. It did not collapse when the critic ProtBERT stayed frozen. It still collapsed when the generator never trained, when the gradient penalty was off, and when the KL anchor was off. A jump in learning rate alone did not collapse it. After the collapse, only the KL anchor moved the generator, and no arm improved the structure metrics. The new flags `--critic_unfreeze_epoch`, `--gen_unfreeze_epoch` and `--critic_lr_after_warmup` and the gradient split metrics (`gen_grad_norm_adv`, `gen_grad_norm_kl`) come from this round. The round also showed that the holdout evaluation uses blind fakes while the critic trains on seeded fakes.
+
+The critic collapse inspection (`critic-collapse-inspection-2026-12.md`, 2026-12-22) asked where in the critic the signal dies. A test on the starting model compared the CLS vector, the only vector the critic reads, with the mean of the residue vectors. The CLS vector separates real from fake almost as well (AUC 0.60 against 0.64 on the fakes the critic trains on). So the CLS choice is not the cause, and real sequences and training fakes are hard to tell apart in any case. An inspection of saved critics showed that in a collapsed critic all residues in a sequence have the same vector by layer 5, attention is spread evenly over all tokens, and the head receives the same input every time. The weights had moved by only 0.2% to 2.4%. Putting the starting weights back into part of the model did not revive it. The early and the late layers can each erase the signal on their own.
+
+The critic backbone grid (`critic-backbone-grid-2026-12.md`, MN5 job 50439639, 2026-12-23) tested training configurations for the critic backbone, with 9 configurations and 3 seeds each. The collapse came faster as the backbone learning rate rose: 25 to 50 batches at 2e-4, 50 to 125 at 5e-5, 100 to 290 at 1e-5. At 1e-6 and 1e-7 the backbone survived, but it barely moved and the critic did not learn (real sequences scored above fakes in 42% to 59% of pairs, which is chance). Warmup saved one of three runs, training only the top layers did not prevent the collapse, and clipping the critic gradient did nothing useful. The score std alone missed one failure, so a collapse must be checked inside the critic as well.
+
+The fine-tuning history added one more finding (see the fine-tuning details in Phase 1). The final model is overfit. Its evaluation loss in stage 2 was lowest at epoch 118 and rose by 34% by epoch 300, and the real sequences of the GAN are the sequences that the model trained on for 300 epochs. Both the weak signal between real and fake and the fragile backbone may come from this. This is untested.
+
+The state at the end of 2026: the critic collapses when its ProtBERT trains at the learning rates used so far, and the settings that keep it alive do not let it learn. Open ideas: backbone rates between 1e-6 and 1e-5, a better head on a frozen backbone, small adapters (LoRA), and a critic that starts from the original ProtBERT. Two checks follow from the fine-tuning history: scoring only the 5,264 validation sequences that stage 2 did not train on, and a stage 2 that stops near epoch 118.
