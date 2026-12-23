@@ -203,6 +203,39 @@ def parse_args():
         "(the 1e-5 warm-up LR to --lr_critic jump of earlier runs). Set 1e-5 to remove "
         "the jump.",
     )
+    parser.add_argument(
+        "--critic_backbone_lr",
+        type=float,
+        default=None,
+        help="Learning rate of the critic ProtBERT backbone from the start of epoch 2 on. "
+        "Default: the same as the critic head (--critic_lr_after_warmup, or --lr_critic). "
+        "The head keeps its own rate. Before epoch 2 the backbone uses the 1e-5 warm-up LR "
+        "(this only matters with --critic_unfreeze_epoch 0).",
+    )
+    parser.add_argument(
+        "--critic_backbone_warmup_steps",
+        type=int,
+        default=0,
+        help="Linear LR warm-up for the critic backbone, counted in critic optimizer steps "
+        "(n_critic steps per batch) from the first step in which the backbone trains. "
+        "0 = no warm-up (previous behavior).",
+    )
+    parser.add_argument(
+        "--critic_trainable_top_layers",
+        type=int,
+        default=-1,
+        help="When the critic backbone unfreezes, train only the top K transformer layers "
+        "and keep the embeddings and lower layers frozen. -1 = train everything "
+        "(previous behavior).",
+    )
+    parser.add_argument(
+        "--critic_grad_clip",
+        type=float,
+        default=0.0,
+        help="Clip the critic gradient norm to this value before each critic optimizer step. "
+        "0 = no clipping (previous behavior). The pre-clip norm is logged as "
+        "critic_grad_norm either way.",
+    )
     return parser.parse_args()
 
 
@@ -295,8 +328,14 @@ else:
 gen_optimizer = AdamW(
     generator.parameters(), lr=args.lr_gen, betas=(0.9, 0.999), weight_decay=args.wd_gen
 )
+# Two parameter groups so the backbone can get its own LR: group 0 is the ProtBERT backbone,
+# group 1 is the classifier head. With default flags both groups always share one LR and the
+# update is the same as with a single group.
 critic_optimizer = AdamW(
-    critic.parameters(),
+    [
+        {"params": list(critic.protbert.parameters())},
+        {"params": list(critic.classifier.parameters())},
+    ],
     lr=args.lr_critic,
     betas=(0.9, 0.999),
     weight_decay=args.wd_critic,
@@ -350,6 +389,10 @@ wandb.init(
             if args.critic_lr_after_warmup is not None
             else args.lr_critic
         ),
+        "critic_backbone_lr": args.critic_backbone_lr,
+        "critic_backbone_warmup_steps": args.critic_backbone_warmup_steps,
+        "critic_trainable_top_layers": args.critic_trainable_top_layers,
+        "critic_grad_clip": args.critic_grad_clip,
     },
 )
 
@@ -440,6 +483,20 @@ def freeze_protbert(model, freeze=True):
         p.requires_grad = not freeze
 
 
+def unfreeze_critic_backbone(model, top_layers=-1):
+    """Unfreeze the critic ProtBERT. top_layers >= 0 trains only the top K encoder layers."""
+    if top_layers < 0:
+        freeze_protbert(model, freeze=False)
+    else:
+        freeze_protbert(model, freeze=True)
+        layers = model.protbert.bert.encoder.layer
+        for layer in layers[max(0, len(layers) - top_layers) :]:
+            for p in layer.parameters():
+                p.requires_grad = True
+    n_train = sum(p.numel() for p in model.protbert.parameters() if p.requires_grad)
+    print(f"Critic backbone trainable parameters: {n_train / 1e6:.1f}M")
+
+
 def term_grad_norm(term, params):
     """Pre-clip L2 norm of d(term)/d(params), measured without touching any .grad.
 
@@ -468,6 +525,15 @@ freeze_protbert(critic, freeze=True)
 # optional: make the head a bit faster for the warm-up epoch
 for pg in critic_optimizer.param_groups:
     pg["lr"] = warmup_head_lr
+
+# Critic backbone LR bookkeeping. backbone_base_lr is the LR the backbone group should have
+# (before the optional linear warm-up); backbone_steps counts critic optimizer steps taken
+# since the backbone began to train.
+critic_backbone_group = critic_optimizer.param_groups[0]
+backbone_base_lr = warmup_head_lr
+backbone_active = False
+backbone_steps = 0
+last_critic_grad_norm = None
 
 
 # ------------------------------------------------------------
@@ -639,9 +705,18 @@ for epoch in range(n_epochs):
     if epoch == 1:
         for pg in critic_optimizer.param_groups:
             pg["lr"] = critic_lr_after_warmup
-        print(f"Critic LR set to {critic_lr_after_warmup:g} at start of epoch 2")
+        backbone_base_lr = (
+            args.critic_backbone_lr
+            if args.critic_backbone_lr is not None
+            else critic_lr_after_warmup
+        )
+        print(
+            f"Critic LR set to {critic_lr_after_warmup:g} (backbone {backbone_base_lr:g}) "
+            "at start of epoch 2"
+        )
     if epoch == args.critic_unfreeze_epoch:
-        freeze_protbert(critic, freeze=False)
+        unfreeze_critic_backbone(critic, args.critic_trainable_top_layers)
+        backbone_active = True
         print(f"Critic backbone unfrozen at start of epoch {epoch + 1}")
     if epoch == args.gen_unfreeze_epoch:
         freeze_protbert(generator, freeze=False)
@@ -701,6 +776,15 @@ for epoch in range(n_epochs):
             fake_scores = critic(fake_embeds_hard, attention_mask=fake_mask)
             c_loss = critic_loss(real_scores, fake_scores, gp, lambda_gp)
             c_loss.backward()
+            if args.critic_grad_clip > 0:
+                last_critic_grad_norm = torch.nn.utils.clip_grad_norm_(
+                    critic.parameters(), args.critic_grad_clip
+                ).item()
+            if backbone_active:
+                backbone_steps += 1
+                warm = args.critic_backbone_warmup_steps
+                mult = min(1.0, backbone_steps / warm) if warm > 0 else 1.0
+                critic_backbone_group["lr"] = backbone_base_lr * mult
             critic_optimizer.step()
 
             critic_loss_val += c_loss.item()
@@ -722,6 +806,17 @@ for epoch in range(n_epochs):
                     "epoch": epoch + 1,
                     "batch": batch_number,
                     "critic_loss_step": critic_loss_val,
+                    "critic_grad_norm": (
+                        last_critic_grad_norm
+                        if args.critic_grad_clip > 0
+                        else sum(
+                            p.grad.norm().item() ** 2
+                            for p in critic.parameters()
+                            if p.grad is not None
+                        )
+                        ** 0.5
+                    ),
+                    "critic_backbone_lr": critic_backbone_group["lr"] if backbone_active else 0.0,
                     "train_real_score_mean": real_cat.mean().item(),
                     "train_real_score_std": real_cat.std().item(),
                     "train_fake_score_mean": fake_cat.mean().item(),
