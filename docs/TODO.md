@@ -95,7 +95,11 @@ Moved out of CLAUDE.md (which keeps a short index of open items).
     `docs/investigations/unfreeze-diagnostic-2026-12.md`.
     Where it breaks (2026-12-23): in the critic ProtBERT backbone. All tokens in a sequence end with the same
     vector, and the head cannot recover. The CLS choice is not the cause. See
-    `docs/investigations/critic-collapse-inspection-2026-12.md`. Next: gentler critic recipes on Anzu (new report).
+    `docs/investigations/critic-collapse-inspection-2026-12.md`.
+    Grid of critic backbone configurations (2026-12-23): the backbone survives only at a learning rate of
+    1e-6 or lower, and those critics do not learn. Warmup, top-layer training and clipping do not fix it. See
+    `docs/investigations/critic-backbone-grid-2026-12.md`. Open: rates between 1e-6 and 1e-5, a better head on a
+    frozen backbone, adapters (LoRA).
 
 21. ~~wandb `config` field empty for offline runs~~ ✅ Fixed (2026-07-31, commit `85c1a8e`):
     hyperparameters now passed via `wandb.init(config={...})`. Trail: `docs/sweeps/lambda-kl-sweep-2026-07.md`.

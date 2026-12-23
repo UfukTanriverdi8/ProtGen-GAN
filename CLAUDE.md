@@ -154,7 +154,7 @@ gan/
 ├── slurms/                    MN5 job scripts (training, LR/n_critic grids, generate_samples, mass_eval, env_smoke_test)
 │   ├── sweeps/                Array jobs searching for a winner (lambda_kl p1/p2) → docs/sweeps/
 │   └── investigations/        Diagnostic array jobs answering a question, not a winner → docs/investigations/
-├── investigations/            Analysis scripts that read results of diagnostic jobs (critic_collapse/, unfreeze_diagnostic/); results/ holds their saved output
+├── investigations/            Analysis scripts that read results of diagnostic jobs (critic_collapse/, critic_backbone_grid/, unfreeze_diagnostic/); results/ holds their saved output
 ├── validation/                visualize.ipynb, pdbs/reference/ (DNMT3A reference), test_pdb/ (metric outputs)
 ├── outputs/                   SLURM stdout/stderr logs (git-tracked)
 ├── envs/                      protgen-gan-env-v2.yml is the only valid spec (Py 3.12, PyTorch 2.5.1, CUDA 12.1);
