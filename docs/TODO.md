@@ -93,6 +93,9 @@ Moved out of CLAUDE.md (which keeps a short index of open items).
     It happens with a frozen generator, with no gradient penalty and with no KL anchor, and never happens
     when the critic ProtBERT stays frozen. The reason is still unknown. See
     `docs/investigations/unfreeze-diagnostic-2026-12.md`.
+    Where it breaks (2026-12-23): in the critic ProtBERT backbone. All tokens in a sequence end with the same
+    vector, and the head cannot recover. The CLS choice is not the cause. See
+    `docs/investigations/critic-collapse-inspection-2026-12.md`. Next: gentler critic recipes on Anzu (new report).
 
 21. ~~wandb `config` field empty for offline runs~~ ✅ Fixed (2026-07-31, commit `85c1a8e`):
     hyperparameters now passed via `wandb.init(config={...})`. Trail: `docs/sweeps/lambda-kl-sweep-2026-07.md`.

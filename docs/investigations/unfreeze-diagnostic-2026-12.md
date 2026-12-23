@@ -115,13 +115,13 @@ In staged-crit, the generator trains for two epochs before the critic unfreezes.
 - Each evaluation uses 30 generated sequences, and each run has only 9 evaluations.
 - The earlier `lambda_gp=5` run `19y835y0` collapsed late, at about step 1820. All three base seeds here collapsed within 150 batches of the unfreeze. We did not reproduce the late collapse, and we do not know why it differed.
 - We do not know why the critic ProtBERT collapses when it trains. We know that it collapses against a fixed generator, with and without the penalty, with and without the anchor, and at two learning rates.
+- The holdout evaluation uses blind fakes (fully masked), and the critic trains on seeded fakes (90% masked). The holdout gap measures a different task from the training task. The score std and the critic loss show the same collapse, so the conclusions stand. See `docs/investigations/critic-collapse-inspection-2026-12.md`.
 - This report counts epochs from 1. The flags `--critic_unfreeze_epoch` and `--gen_unfreeze_epoch` count from 0, so "epoch 2" is index 1.
 
 ## Ideas to test next
 
-We did not test any of these ideas.
+The checkpoint inspection that this list first proposed is done. It is in `docs/investigations/critic-collapse-inspection-2026-12.md`, and it shows that the critic backbone is the part that breaks. We did not test the ideas below.
 
-- Load the epoch-8 critic checkpoints of base (collapsed) and gen-only (alive), and compare them with the starting critic. Measure how much the hidden states vary between sequences at each layer, and what the head receives and outputs. This shows whether the whole backbone, only the pooled output, or only the head is dead. It needs no training.
 - Unfreeze the critic ProtBERT from the first batch with `--critic_unfreeze_epoch 0`. We expect an early collapse, because the collapse followed the unfreeze by a similar number of batches in staged-crit, where the head had three epochs of warmup.
 - The critic ProtBERT starts to train at the full LR, with empty Adam state and no warmup. A long warmup, or a backbone LR far below 1e-5, can show whether the first updates cause the collapse.
 - Unfreeze only the top layers of the critic ProtBERT. Test whether the collapse still happens.
@@ -130,7 +130,7 @@ We did not test any of these ideas.
 
 ## Runs involved
 
-All 27 runs are synced to W&B (project `protgen-gan`, tag `unfreeze-diagnostic`). This batch has no per-run files in `docs/runs/`. The table below holds the numbers for each run.
+All 27 runs are synced to W&B (project `protgen-gan`, tag `unfreeze-diagnostic`). This batch has no per-run files in `docs/runs/`. The table below holds the numbers for each run. The script `investigations/unfreeze_diagnostic/analyze_unfreeze.py` builds it, and the output is saved in `investigations/unfreeze_diagnostic/results/runs.csv`.
 
 | Task | Arm | Seed | W&B run | Batches to collapse | Score std, epochs 5 to 8 | Holdout real-fake gap, end | pLDDT start to end | scAccuracy end | progres end | pairwise TM end |
 |---|---|---|---|---|---|---|---|---|---|---|

@@ -1,0 +1,260 @@
+
+=== start (no GAN training) ===
+CLS vector, relative spread between sequences (layer 0 = embeddings, layer 30 = last):
+  0:0.000 1:0.067 2:0.121 3:0.071 4:0.066 5:0.145 6:0.051 7:0.068 8:0.093 9:0.192 10:0.111
+  11:0.088 12:0.096 13:0.130 14:0.178 15:0.190 16:0.136 17:0.154 18:0.115 19:0.112 20:0.103 21:0.142
+  22:0.158 23:0.151 24:0.176 25:0.164 26:0.144 27:0.054 28:0.042 29:0.077 30:0.349
+Mean of residue vectors, relative spread between sequences (layer 0 = embeddings, layer 30 = last):
+  0:0.241 1:0.206 2:0.137 3:0.128 4:0.138 5:0.169 6:0.347 7:0.170 8:0.193 9:0.219 10:0.420
+  11:0.417 12:0.364 13:0.408 14:0.400 15:0.378 16:0.327 17:0.312 18:0.425 19:0.355 20:0.273 21:0.306
+  22:0.297 23:0.307 24:0.292 25:0.294 26:0.292 27:0.218 28:0.187 29:0.492 30:0.423
+Residue tokens inside one sequence, relative spread between tokens (layer 0 = embeddings, layer 30 = last):
+  0:0.963 1:0.943 2:0.957 3:0.915 4:0.833 5:0.807 6:0.981 7:0.923 8:0.904 9:0.827 10:0.962
+  11:0.970 12:0.970 13:0.970 14:0.977 15:0.975 16:0.951 17:0.930 18:0.967 19:0.960 20:0.917 21:0.913
+  22:0.910 23:0.907 24:0.895 25:0.902 26:0.914 27:0.875 28:0.845 29:0.713 30:0.813
+CLS vector, mean norm (layer 0 = embeddings, layer 30 = last):
+  0:4.6 1:8.2 2:3.1 3:3.6 4:5.1 5:0.7 6:3.7 7:2.4 8:2.6 9:0.4 10:2.5
+  11:5.2 12:4.4 13:4.5 14:3.9 15:4.7 16:3.7 17:4.0 18:3.8 19:1.8 20:1.0 21:0.7
+  22:0.6 23:0.6 24:0.5 25:0.6 26:0.6 27:0.7 28:0.8 29:1.1 30:3.7
+Attention evenness (1.0 = every key gets the same weight), mean over heads and queries:
+  L1:0.83 L2:0.35 L3:0.45 L4:0.53 L5:0.26 L6:0.22 L7:0.91 L8:0.70 L9:0.65 L10:0.30
+  L11:0.62 L12:0.49 L13:0.51 L14:0.49 L15:0.47 L16:0.40 L17:0.53 L18:0.50 L19:0.65 L20:0.72
+  L21:0.50 L22:0.42 L23:0.39 L24:0.36 L25:0.33 L26:0.33 L27:0.36 L28:0.40 L29:0.42 L30:0.34
+CLS query attention (self / SEP / residues), mean over heads:
+  L1:0.02/0.00/0.98  L2:0.38/0.00/0.61  L3:0.64/0.15/0.22  L4:0.03/0.33/0.64  L5:0.00/0.86/0.14
+  L6:0.37/0.31/0.32  L7:0.02/0.03/0.95  L8:0.15/0.18/0.66  L9:0.12/0.15/0.72  L10:0.38/0.30/0.32
+  L11:0.23/0.13/0.64  L12:0.40/0.07/0.53  L13:0.43/0.08/0.49  L14:0.26/0.01/0.73  L15:0.21/0.06/0.72
+  L16:0.48/0.00/0.52  L17:0.21/0.07/0.72  L18:0.23/0.06/0.71  L19:0.09/0.06/0.84  L20:0.22/0.07/0.71
+  L21:0.37/0.13/0.50  L22:0.36/0.20/0.44  L23:0.33/0.29/0.38  L24:0.35/0.34/0.31  L25:0.37/0.38/0.25
+  L26:0.40/0.41/0.19  L27:0.37/0.39/0.24  L28:0.35/0.35/0.30  L29:0.26/0.26/0.48  L30:0.13/0.13/0.74
+
+=== base-s89 ===
+CLS vector, relative spread between sequences (layer 0 = embeddings, layer 30 = last):
+  0:0.000 1:0.072 2:0.086 3:0.147 4:0.244 5:0.136 6:0.044 7:0.070 8:0.067 9:0.056 10:0.036
+  11:0.026 12:0.040 13:0.050 14:0.050 15:0.038 16:0.057 17:0.071 18:0.048 19:0.031 20:0.035 21:0.019
+  22:0.009 23:0.001 24:0.000 25:0.000 26:0.000 27:0.000 28:0.000 29:0.000 30:0.000
+Mean of residue vectors, relative spread between sequences (layer 0 = embeddings, layer 30 = last):
+  0:0.240 1:0.143 2:0.112 3:0.137 4:0.114 5:0.044 6:0.060 7:0.066 8:0.065 9:0.054 10:0.036
+  11:0.026 12:0.040 13:0.050 14:0.050 15:0.037 16:0.057 17:0.071 18:0.048 19:0.031 20:0.035 21:0.019
+  22:0.009 23:0.001 24:0.000 25:0.000 26:0.000 27:0.000 28:0.000 29:0.000 30:0.000
+Residue tokens inside one sequence, relative spread between tokens (layer 0 = embeddings, layer 30 = last):
+  0:0.963 1:0.882 2:0.873 3:0.669 4:0.497 5:0.069 6:0.020 7:0.015 8:0.014 9:0.008 10:0.009
+  11:0.009 12:0.013 13:0.009 14:0.007 15:0.006 16:0.002 17:0.000 18:0.000 19:0.000 20:0.000 21:0.000
+  22:0.000 23:0.000 24:0.000 25:0.000 26:0.000 27:0.000 28:0.000 29:0.000 30:0.000
+CLS vector, mean norm (layer 0 = embeddings, layer 30 = last):
+  0:4.6 1:9.3 2:3.5 3:1.8 4:0.9 5:4.2 6:4.6 7:2.6 8:2.5 9:3.3 10:4.2
+  11:5.8 12:4.8 13:3.0 14:3.4 15:4.2 16:2.3 17:3.7 18:4.5 19:3.6 20:2.1 21:1.0
+  22:3.7 23:0.8 24:0.6 25:0.5 26:0.7 27:0.8 28:7.1 29:8.5 30:3.9
+Attention evenness (1.0 = every key gets the same weight), mean over heads and queries:
+  L1:0.83 L2:0.31 L3:0.72 L4:0.96 L5:0.99 L6:0.97 L7:1.00 L8:1.00 L9:1.00 L10:1.00
+  L11:1.00 L12:0.94 L13:0.98 L14:1.00 L15:1.00 L16:1.00 L17:1.00 L18:1.00 L19:1.00 L20:1.00
+  L21:1.00 L22:1.00 L23:1.00 L24:1.00 L25:1.00 L26:1.00 L27:1.00 L28:1.00 L29:1.00 L30:1.00
+CLS query attention (self / SEP / residues), mean over heads:
+  L1:0.01/0.00/0.98  L2:0.34/0.06/0.60  L3:0.22/0.04/0.74  L4:0.00/0.01/0.99  L5:0.00/0.00/0.99
+  L6:0.01/0.00/0.98  L7:0.00/0.00/0.99  L8:0.00/0.00/0.99  L9:0.00/0.00/0.99  L10:0.00/0.00/0.99
+  L11:0.00/0.00/0.99  L12:0.00/0.00/0.99  L13:0.00/0.00/0.99  L14:0.00/0.00/0.99  L15:0.00/0.00/0.99
+  L16:0.00/0.00/0.99  L17:0.00/0.00/0.99  L18:0.00/0.00/0.99  L19:0.00/0.00/0.99  L20:0.00/0.00/0.99
+  L21:0.00/0.00/0.99  L22:0.00/0.00/0.99  L23:0.00/0.00/0.99  L24:0.00/0.00/0.99  L25:0.00/0.00/0.99
+  L26:0.00/0.00/0.99  L27:0.00/0.00/0.99  L28:0.00/0.00/0.99  L29:0.00/0.00/0.99  L30:0.00/0.00/0.99
+head ReLU layer 1: units that ever switch on 0.594, active per sequence 0.594, relative spread 0.0000
+head ReLU layer 2: units that ever switch on 0.453, active per sequence 0.453, relative spread 0.0000
+head ReLU layer 3: units that ever switch on 0.500, active per sequence 0.500, relative spread 0.0000
+score real         mean -0.37820  std 0.00000
+score seeded fake  mean -0.37820  std 0.00000
+score blind fake   mean -0.37820  std 0.00000
+score AUC real vs seeded fake 0.511, real vs blind fake 0.505
+relative weight change by parameter type (all layers together):
+  attention.self.value.bias                        0.0256
+  attention.self.value.weight                      0.0150
+  attention.output.dense.weight                    0.0131
+  output.dense.weight                              0.0090
+  output.LayerNorm.bias                            0.0090
+  intermediate.dense.weight                        0.0084
+  attention.output.LayerNorm.bias                  0.0074
+  attention.self.key.weight                        0.0068
+  attention.self.query.weight                      0.0067
+  output.LayerNorm.weight                          0.0059
+  attention.output.dense.bias                      0.0057
+  output.dense.bias                                0.0044
+  attention.output.LayerNorm.weight                0.0043
+  intermediate.dense.bias                          0.0038
+  attention.self.query.bias                        0.0038
+  attention.self.key.bias                          0.0035
+  largest relative change: layer 00:0.0245  embeddings:0.0121  layer 04:0.0119  layer 01:0.0111  layer 28:0.0108
+ABLATION: restore starting weights into the collapsed backbone (start model: CLS spread 0.380, tokens inside a sequence 0.811)
+  nothing restored (collapsed critic)          CLS spread 0.000   tokens inside a sequence 0.000
+  embeddings only                              CLS spread 0.000   tokens inside a sequence 0.000
+  layer 0 only                                 CLS spread 0.000   tokens inside a sequence 0.000
+  layer 1 only                                 CLS spread 0.000   tokens inside a sequence 0.000
+  layer 2 only                                 CLS spread 0.000   tokens inside a sequence 0.000
+  layer 3 only                                 CLS spread 0.000   tokens inside a sequence 0.000
+  layer 4 only                                 CLS spread 0.000   tokens inside a sequence 0.000
+  layer 5 only                                 CLS spread 0.000   tokens inside a sequence 0.000
+  layers 0 to 0                                CLS spread 0.000   tokens inside a sequence 0.000
+  layers 0 to 1                                CLS spread 0.000   tokens inside a sequence 0.000
+  layers 0 to 2                                CLS spread 0.000   tokens inside a sequence 0.000
+  layers 0 to 3                                CLS spread 0.000   tokens inside a sequence 0.000
+  layers 0 to 4                                CLS spread 0.000   tokens inside a sequence 0.000
+  layers 0 to 5                                CLS spread 0.000   tokens inside a sequence 0.000
+  layers 0 to 7                                CLS spread 0.000   tokens inside a sequence 0.000
+  layers 0 to 9                                CLS spread 0.000   tokens inside a sequence 0.000
+  layers 0 to 14                               CLS spread 0.000   tokens inside a sequence 0.000
+  layers 0 to 19                               CLS spread 0.000   tokens inside a sequence 0.000
+  layers 0 to 24                               CLS spread 0.004   tokens inside a sequence 0.001
+  layers 0 to 29                               CLS spread 0.381   tokens inside a sequence 0.811
+  layers 25 to 29                              CLS spread 0.000   tokens inside a sequence 0.000
+  layers 20 to 29                              CLS spread 0.001   tokens inside a sequence 0.000
+  layers 15 to 29                              CLS spread 0.003   tokens inside a sequence 0.000
+  layers 10 to 29                              CLS spread 0.006   tokens inside a sequence 0.000
+  layers 5 to 29                               CLS spread 0.004   tokens inside a sequence 0.000
+  layers 1 to 29                               CLS spread 0.243   tokens inside a sequence 0.530
+  embeddings and layers 0 to 5                 CLS spread 0.000   tokens inside a sequence 0.000
+  all layers (embeddings and layers 0 to 29)   CLS spread 0.380   tokens inside a sequence 0.811
+backbone weight change vs start (relative norm): embeddings:0.0121  layer 00:0.0245  layer 05:0.0087  layer 10:0.0061  layer 15:0.0052  layer 20:0.0062  layer 25:0.0095  layer 29:0.0075
+  all layers: min 0.0018  max 0.0245
+NaN in backbone weights: False
+
+=== gen-only-s89 ===
+CLS vector, relative spread between sequences (layer 0 = embeddings, layer 30 = last):
+  0:0.000 1:0.067 2:0.121 3:0.071 4:0.066 5:0.145 6:0.051 7:0.068 8:0.093 9:0.192 10:0.111
+  11:0.088 12:0.096 13:0.130 14:0.178 15:0.190 16:0.136 17:0.154 18:0.115 19:0.112 20:0.103 21:0.142
+  22:0.158 23:0.151 24:0.176 25:0.164 26:0.144 27:0.054 28:0.042 29:0.077 30:0.349
+Mean of residue vectors, relative spread between sequences (layer 0 = embeddings, layer 30 = last):
+  0:0.241 1:0.206 2:0.137 3:0.128 4:0.138 5:0.169 6:0.347 7:0.170 8:0.193 9:0.219 10:0.420
+  11:0.417 12:0.364 13:0.408 14:0.400 15:0.378 16:0.327 17:0.312 18:0.425 19:0.355 20:0.273 21:0.306
+  22:0.297 23:0.307 24:0.292 25:0.294 26:0.292 27:0.218 28:0.187 29:0.492 30:0.423
+Residue tokens inside one sequence, relative spread between tokens (layer 0 = embeddings, layer 30 = last):
+  0:0.963 1:0.943 2:0.957 3:0.915 4:0.833 5:0.807 6:0.981 7:0.923 8:0.904 9:0.827 10:0.962
+  11:0.970 12:0.970 13:0.970 14:0.977 15:0.975 16:0.951 17:0.930 18:0.967 19:0.960 20:0.917 21:0.913
+  22:0.910 23:0.907 24:0.895 25:0.902 26:0.914 27:0.875 28:0.845 29:0.713 30:0.813
+CLS vector, mean norm (layer 0 = embeddings, layer 30 = last):
+  0:4.6 1:8.2 2:3.1 3:3.6 4:5.1 5:0.7 6:3.7 7:2.4 8:2.6 9:0.4 10:2.5
+  11:5.2 12:4.4 13:4.5 14:3.9 15:4.7 16:3.7 17:4.0 18:3.8 19:1.8 20:1.0 21:0.7
+  22:0.6 23:0.6 24:0.5 25:0.6 26:0.6 27:0.7 28:0.8 29:1.1 30:3.7
+Attention evenness (1.0 = every key gets the same weight), mean over heads and queries:
+  L1:0.83 L2:0.35 L3:0.45 L4:0.53 L5:0.26 L6:0.22 L7:0.91 L8:0.70 L9:0.65 L10:0.30
+  L11:0.62 L12:0.49 L13:0.51 L14:0.49 L15:0.47 L16:0.40 L17:0.53 L18:0.50 L19:0.65 L20:0.72
+  L21:0.50 L22:0.42 L23:0.39 L24:0.36 L25:0.33 L26:0.33 L27:0.36 L28:0.40 L29:0.42 L30:0.34
+CLS query attention (self / SEP / residues), mean over heads:
+  L1:0.02/0.00/0.98  L2:0.38/0.00/0.61  L3:0.64/0.15/0.22  L4:0.03/0.33/0.64  L5:0.00/0.86/0.14
+  L6:0.37/0.31/0.32  L7:0.02/0.03/0.95  L8:0.15/0.18/0.66  L9:0.12/0.15/0.72  L10:0.38/0.30/0.32
+  L11:0.23/0.13/0.64  L12:0.40/0.07/0.53  L13:0.43/0.08/0.49  L14:0.26/0.01/0.73  L15:0.21/0.06/0.72
+  L16:0.48/0.00/0.52  L17:0.21/0.07/0.72  L18:0.23/0.06/0.71  L19:0.09/0.06/0.84  L20:0.22/0.07/0.71
+  L21:0.37/0.13/0.50  L22:0.36/0.20/0.44  L23:0.33/0.29/0.38  L24:0.35/0.34/0.31  L25:0.37/0.38/0.25
+  L26:0.40/0.41/0.19  L27:0.37/0.39/0.24  L28:0.35/0.35/0.30  L29:0.26/0.26/0.48  L30:0.13/0.13/0.74
+head ReLU layer 1: units that ever switch on 0.715, active per sequence 0.373, relative spread 0.2453
+head ReLU layer 2: units that ever switch on 0.430, active per sequence 0.275, relative spread 0.2010
+head ReLU layer 3: units that ever switch on 0.438, active per sequence 0.338, relative spread 0.1889
+score real         mean +0.13798  std 0.02605
+score seeded fake  mean +0.13978  std 0.02406
+score blind fake   mean +0.15282  std 0.02084
+score AUC real vs seeded fake 0.524, real vs blind fake 0.682
+relative weight change by parameter type (all layers together):
+  attention.self.query.weight                      0.0000
+  attention.self.query.bias                        0.0000
+  attention.self.key.weight                        0.0000
+  attention.self.key.bias                          0.0000
+  attention.self.value.weight                      0.0000
+  attention.self.value.bias                        0.0000
+  attention.output.dense.weight                    0.0000
+  attention.output.dense.bias                      0.0000
+  attention.output.LayerNorm.weight                0.0000
+  attention.output.LayerNorm.bias                  0.0000
+  intermediate.dense.weight                        0.0000
+  intermediate.dense.bias                          0.0000
+  output.dense.weight                              0.0000
+  output.dense.bias                                0.0000
+  output.LayerNorm.weight                          0.0000
+  output.LayerNorm.bias                            0.0000
+  largest relative change: embeddings:0.0000  layer 00:0.0000  layer 01:0.0000  layer 02:0.0000  layer 03:0.0000
+backbone weight change vs start (relative norm): embeddings:0.0000  layer 00:0.0000  layer 05:0.0000  layer 10:0.0000  layer 15:0.0000  layer 20:0.0000  layer 25:0.0000  layer 29:0.0000
+  all layers: min 0.0000  max 0.0000
+NaN in backbone weights: False
+
+=== staged-crit-s90 ===
+CLS vector, relative spread between sequences (layer 0 = embeddings, layer 30 = last):
+  0:0.000 1:0.065 2:0.183 3:0.152 4:0.160 5:0.403 6:0.090 7:0.130 8:0.159 9:0.165 10:0.120
+  11:0.080 12:0.089 13:0.117 14:0.105 15:0.087 16:0.084 17:0.086 18:0.066 19:0.052 20:0.060 21:0.070
+  22:0.084 23:0.074 24:0.030 25:0.019 26:0.028 27:0.045 28:0.030 29:0.043 30:0.076
+Mean of residue vectors, relative spread between sequences (layer 0 = embeddings, layer 30 = last):
+  0:0.235 1:0.170 2:0.099 3:0.072 4:0.075 5:0.076 6:0.090 7:0.126 8:0.162 9:0.165 10:0.119
+  11:0.081 12:0.094 13:0.118 14:0.107 15:0.088 16:0.085 17:0.086 18:0.066 19:0.052 20:0.060 21:0.070
+  22:0.084 23:0.074 24:0.030 25:0.019 26:0.028 27:0.045 28:0.030 29:0.043 30:0.076
+Residue tokens inside one sequence, relative spread between tokens (layer 0 = embeddings, layer 30 = last):
+  0:0.961 1:0.915 2:0.930 3:0.725 4:0.624 5:0.391 6:0.239 7:0.198 8:0.159 9:0.153 10:0.208
+  11:0.225 12:0.387 13:0.293 14:0.241 15:0.157 16:0.056 17:0.009 18:0.004 19:0.002 20:0.002 21:0.001
+  22:0.000 23:0.000 24:0.000 25:0.000 26:0.000 27:0.000 28:0.000 29:0.000 30:0.000
+CLS vector, mean norm (layer 0 = embeddings, layer 30 = last):
+  0:4.6 1:8.2 2:3.0 3:3.3 4:4.3 5:2.4 6:4.2 7:3.3 8:3.0 9:3.1 10:3.8
+  11:6.8 12:5.3 13:3.6 14:4.2 15:4.5 16:2.7 17:4.0 18:4.8 19:3.8 20:4.7 21:2.5
+  22:2.0 23:0.6 24:0.5 25:0.5 26:0.8 27:4.0 28:8.4 29:1.4 30:3.1
+Attention evenness (1.0 = every key gets the same weight), mean over heads and queries:
+  L1:0.83 L2:0.36 L3:0.54 L4:0.70 L5:0.76 L6:0.98 L7:1.00 L8:1.00 L9:1.00 L10:1.00
+  L11:1.00 L12:0.93 L13:0.91 L14:0.94 L15:0.94 L16:0.94 L17:1.00 L18:1.00 L19:1.00 L20:1.00
+  L21:1.00 L22:1.00 L23:1.00 L24:1.00 L25:1.00 L26:1.00 L27:1.00 L28:1.00 L29:1.00 L30:1.00
+CLS query attention (self / SEP / residues), mean over heads:
+  L1:0.02/0.00/0.98  L2:0.34/0.01/0.65  L3:0.55/0.20/0.25  L4:0.02/0.25/0.72  L5:0.00/0.38/0.62
+  L6:0.02/0.01/0.97  L7:0.00/0.00/0.99  L8:0.00/0.00/0.99  L9:0.00/0.00/0.99  L10:0.00/0.00/0.99
+  L11:0.00/0.00/0.99  L12:0.00/0.00/0.99  L13:0.00/0.00/1.00  L14:0.00/0.00/1.00  L15:0.00/0.00/1.00
+  L16:0.00/0.00/0.99  L17:0.00/0.00/0.99  L18:0.00/0.00/0.99  L19:0.00/0.00/0.99  L20:0.00/0.00/0.99
+  L21:0.00/0.00/0.99  L22:0.00/0.00/0.99  L23:0.00/0.00/0.99  L24:0.00/0.00/0.99  L25:0.00/0.00/0.99
+  L26:0.00/0.00/0.99  L27:0.00/0.00/0.99  L28:0.00/0.00/0.99  L29:0.00/0.00/0.99  L30:0.00/0.00/0.99
+head ReLU layer 1: units that ever switch on 0.365, active per sequence 0.296, relative spread 0.1796
+head ReLU layer 2: units that ever switch on 0.625, active per sequence 0.433, relative spread 0.4038
+head ReLU layer 3: units that ever switch on 0.703, active per sequence 0.437, relative spread 0.5036
+score real         mean +0.01071  std 0.03198
+score seeded fake  mean +0.00774  std 0.03222
+score blind fake   mean +0.00526  std 0.02977
+score AUC real vs seeded fake 0.481, real vs blind fake 0.450
+relative weight change by parameter type (all layers together):
+  output.LayerNorm.bias                            0.0289
+  attention.self.value.bias                        0.0170
+  attention.self.value.weight                      0.0099
+  attention.output.dense.weight                    0.0089
+  output.dense.weight                              0.0060
+  intermediate.dense.weight                        0.0058
+  attention.self.key.weight                        0.0053
+  attention.self.query.weight                      0.0052
+  attention.output.LayerNorm.bias                  0.0049
+  output.LayerNorm.weight                          0.0043
+  attention.output.dense.bias                      0.0038
+  attention.output.LayerNorm.weight                0.0032
+  output.dense.bias                                0.0031
+  attention.self.query.bias                        0.0029
+  intermediate.dense.bias                          0.0027
+  attention.self.key.bias                          0.0025
+  largest relative change: layer 00:0.0095  embeddings:0.0095  layer 05:0.0074  layer 08:0.0073  layer 07:0.0073
+ABLATION: restore starting weights into the collapsed backbone (start model: CLS spread 0.380, tokens inside a sequence 0.811)
+  nothing restored (collapsed critic)          CLS spread 0.076   tokens inside a sequence 0.000
+  embeddings only                              CLS spread 0.067   tokens inside a sequence 0.000
+  layer 0 only                                 CLS spread 0.027   tokens inside a sequence 0.000
+  layer 1 only                                 CLS spread 0.024   tokens inside a sequence 0.000
+  layer 2 only                                 CLS spread 0.030   tokens inside a sequence 0.000
+  layer 3 only                                 CLS spread 0.043   tokens inside a sequence 0.000
+  layer 4 only                                 CLS spread 0.024   tokens inside a sequence 0.000
+  layer 5 only                                 CLS spread 0.012   tokens inside a sequence 0.000
+  layers 0 to 0                                CLS spread 0.027   tokens inside a sequence 0.000
+  layers 0 to 1                                CLS spread 0.066   tokens inside a sequence 0.000
+  layers 0 to 2                                CLS spread 0.017   tokens inside a sequence 0.000
+  layers 0 to 3                                CLS spread 0.051   tokens inside a sequence 0.000
+  layers 0 to 4                                CLS spread 0.029   tokens inside a sequence 0.000
+  layers 0 to 5                                CLS spread 0.026   tokens inside a sequence 0.000
+  layers 0 to 7                                CLS spread 0.091   tokens inside a sequence 0.000
+  layers 0 to 9                                CLS spread 0.186   tokens inside a sequence 0.023
+  layers 0 to 14                               CLS spread 0.237   tokens inside a sequence 0.088
+  layers 0 to 19                               CLS spread 0.225   tokens inside a sequence 0.091
+  layers 0 to 24                               CLS spread 0.338   tokens inside a sequence 0.552
+  layers 0 to 29                               CLS spread 0.379   tokens inside a sequence 0.811
+  layers 25 to 29                              CLS spread 0.001   tokens inside a sequence 0.000
+  layers 20 to 29                              CLS spread 0.001   tokens inside a sequence 0.000
+  layers 15 to 29                              CLS spread 0.003   tokens inside a sequence 0.000
+  layers 10 to 29                              CLS spread 0.018   tokens inside a sequence 0.000
+  layers 5 to 29                               CLS spread 0.294   tokens inside a sequence 0.049
+  layers 1 to 29                               CLS spread 0.369   tokens inside a sequence 0.807
+  embeddings and layers 0 to 5                 CLS spread 0.026   tokens inside a sequence 0.000
+  all layers (embeddings and layers 0 to 29)   CLS spread 0.380   tokens inside a sequence 0.811
+backbone weight change vs start (relative norm): embeddings:0.0095  layer 00:0.0095  layer 05:0.0074  layer 10:0.0066  layer 15:0.0040  layer 20:0.0042  layer 25:0.0062  layer 29:0.0048
+  all layers: min 0.0008  max 0.0095
+NaN in backbone weights: False
+
+wrote /tmp/claude-1019/-home-ufuk-protgen-gan/7b105ecd-49a2-571a-956a-d263d6b091be/scratchpad/inspect.json

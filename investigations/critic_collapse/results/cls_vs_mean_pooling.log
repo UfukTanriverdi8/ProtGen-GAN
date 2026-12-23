@@ -1,0 +1,18 @@
+generating fakes ...
+computing features ...
+
+SPREAD BETWEEN REAL SEQUENCES (n=1000)
+summary                       mean cosine  rel. spread  eff. dims  R2 of length
+CLS vector                         0.8448       0.3876       17.2         0.770
+mean of residue vectors            0.7536       0.4695       10.4         0.727
+amino acid composition             0.9280       0.2612        5.0         0.117
+
+SEPARATING REAL FROM FAKE (held-out AUC, 0.5 = no signal, mean +- sd over 5 splits)
+summary                         real vs seeded fake     real vs blind fake
+CLS vector                           0.603 +- 0.013         0.957 +- 0.004
+mean of residue vectors              0.638 +- 0.019         0.971 +- 0.007
+amino acid composition               0.594 +- 0.006         0.804 +- 0.015
+length only                          0.511 +- 0.014         0.485 +- 0.014
+control: shuffled labels             0.506 +- 0.010         0.464 +- 0.056
+
+wrote /tmp/claude-1019/-home-ufuk-protgen-gan/7b105ecd-49a2-571a-956a-d263d6b091be/scratchpad/cls_vs_mean.json

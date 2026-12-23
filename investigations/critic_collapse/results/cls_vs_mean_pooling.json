@@ -1,0 +1,74 @@
+{
+  "spread": {
+    "CLS vector": {
+      "mean_cosine": 0.844814800744644,
+      "relative_spread": 0.3876154633183481,
+      "effective_dims": 17.15176302187018,
+      "r2_length": 0.7703641170249311
+    },
+    "mean of residue vectors": {
+      "mean_cosine": 0.7535648964899032,
+      "relative_spread": 0.46946426402674307,
+      "effective_dims": 10.398242923441025,
+      "r2_length": 0.7270369128711436
+    },
+    "amino acid composition": {
+      "mean_cosine": 0.9280201879511906,
+      "relative_spread": 0.26118396444384934,
+      "effective_dims": 4.958689450943237,
+      "r2_length": 0.1173166298245163
+    }
+  },
+  "auc": {
+    "CLS vector": {
+      "fake_seeded": {
+        "mean": 0.602500394122859,
+        "sd": 0.012732313294088624
+      },
+      "fake_blind": {
+        "mean": 0.9569856739827932,
+        "sd": 0.004446122516464729
+      }
+    },
+    "mean of residue vectors": {
+      "fake_seeded": {
+        "mean": 0.637939431716947,
+        "sd": 0.018888243934353063
+      },
+      "fake_blind": {
+        "mean": 0.9711279864171016,
+        "sd": 0.006891202830597766
+      }
+    },
+    "amino acid composition": {
+      "fake_seeded": {
+        "mean": 0.5940314158845339,
+        "sd": 0.006414112568995457
+      },
+      "fake_blind": {
+        "mean": 0.8040560044349757,
+        "sd": 0.014540454846148108
+      }
+    },
+    "length only": {
+      "fake_seeded": {
+        "mean": 0.5108298086823322,
+        "sd": 0.014360686905514078
+      },
+      "fake_blind": {
+        "mean": 0.48543801698079525,
+        "sd": 0.013809548225212664
+      }
+    },
+    "control: shuffled labels, mean vectors": {
+      "fake_seeded": {
+        "mean": 0.505523940112439,
+        "sd": 0.009999317289338186
+      },
+      "fake_blind": {
+        "mean": 0.46435853044274156,
+        "sd": 0.05583138333903313
+      }
+    }
+  }
+}
