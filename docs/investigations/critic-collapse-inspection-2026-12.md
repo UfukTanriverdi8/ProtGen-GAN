@@ -92,13 +92,13 @@ The CLS spread between sequences also falls to 0.000 from layer 24 on. From laye
 
 ### The head still works
 
-| Critic | Head units that ever switch on (ReLU layers 1 / 2 / 3) | Mean score, real sequences | Score std, real sequences | AUC, real vs seeded fake | AUC, real vs blind fake |
+| Critic | Head units that ever switch on (ReLU layers 1 / 2 / 3) | Mean score, real sequences | Score std, real sequences | Real scored above seeded fake | Real scored above blind fake |
 |---|---|---|---|---|---|
-| base seed 89 (collapsed) | 0.59 / 0.45 / 0.50 | -0.37820 | 0.00000 | 0.511 | 0.505 |
-| staged-crit seed 90 (collapsed, then partly active) | 0.37 / 0.62 / 0.70 | +0.01071 | 0.03198 | 0.481 | 0.450 |
-| gen-only seed 89 (backbone frozen) | 0.71 / 0.43 / 0.44 | +0.13798 | 0.02605 | 0.524 | 0.682 |
+| base seed 89 (collapsed) | 0.59 / 0.45 / 0.50 | -0.37820 | 0.00000 | 0.489 | 0.495 |
+| staged-crit seed 90 (collapsed, then partly active) | 0.37 / 0.62 / 0.70 | +0.01071 | 0.03198 | 0.519 | 0.550 |
+| gen-only seed 89 (backbone frozen) | 0.71 / 0.43 / 0.44 | +0.13798 | 0.02605 | 0.476 | 0.318 |
 
-The `base` critic gives the score -0.37820 to every one of the 600 probe sequences, with a std of 0.00000. Between 45% and 59% of the head units still switch on, so the head is not dead. It receives the same input every time. The `staged-crit` critic has a score std of 0.032, but its scores carry no information about real or fake (AUC 0.48 and 0.45). The `gen-only` critic is alive, with weak signal (AUC 0.52 on seeded fakes and 0.68 on blind fakes).
+The `base` critic gives the score -0.37820 to every one of the 600 probe sequences, with a std of 0.00000. Between 45% and 59% of the head units still switch on, so the head is not dead. It receives the same input every time. The last two columns give the share of real-fake pairs in which the real sequence gets the higher score. The critic loss rewards a higher score for real sequences, so a working critic is above 0.5. The `staged-crit` critic has a score std of 0.032, but its scores are close to chance (0.52 and 0.55). The `gen-only` critic is alive. It is at chance on seeded fakes (0.48). On blind fakes it scores real above fake in only 32% of pairs, so it prefers the fakes. The probe fakes come from the starting generator, and this critic trained against a generator that kept changing.
 
 ### The weights barely moved
 
@@ -126,7 +126,7 @@ For `staged-crit`, restoring blocks 1 to 29 brings back almost the full starting
 1. The critic starts with a usable but weak signal. A linear classifier separates real from seeded fakes with an AUC of 0.60 to 0.64. The CLS vector costs a little against mean pooling and has no sign of being the main problem.
 2. Training the critic ProtBERT at these settings destroys the signal in the backbone. The change in the weights is small. In the broken state all tokens have the same vector, attention is even, and the head gets a constant input. A small change in the weights is enough to reach this state, and the `base` critic stayed in it for seven epochs.
 3. The damage is spread over the early and the late blocks. The restore test does not say whether a fix that changes only the top or only the bottom of the network works. We have not tested one.
-4. The `base` critic did not recover. In `staged-crit`, the score std came back, but the scores carry no signal that separates real from fake.
+4. The `base` critic did not recover. In `staged-crit`, the score std came back, but real sequences score above fakes in only 52% and 55% of pairs, which is close to chance.
 
 ## Other findings
 
@@ -143,7 +143,7 @@ For `staged-crit`, restoring blocks 1 to 29 brings back almost the full starting
 
 ## Next step
 
-Test gentler training recipes for the critic backbone on Anzu. The collapse happens within a few hundred batches, so each test is short. The `critic-only` setup keeps the generator frozen, so nothing else moves. A new flag will give the critic backbone its own learning rate, and the head will keep 5e-5. The grid will cover backbone rates from 1e-7 to 2e-4, with and without warmup. It will also test training only the top layers, and gradient clipping for the critic. The score std and the separation of real from fake will show whether a recipe works. A recipe that survives goes to MN5 in a full round with the generator. This is a new investigation and gets its own report.
+The grid of training configurations ran on MN5 on 2026-12-23. It tested learning rates, warmup, training only the top layers, and gradient clipping for the critic backbone. See `docs/investigations/critic-backbone-grid-2026-12.md`. The backbone survived only at a learning rate of 1e-6 or lower, and those critics did not learn.
 
 ## Files
 

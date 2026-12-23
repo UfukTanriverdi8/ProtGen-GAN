@@ -15,6 +15,8 @@ reports, on a fixed probe set of real and generated sequences:
      unit ever switches on is a dead layer.
   3. SCORES: mean and std of the final score for real, seeded-fake and
      blind-fake sequences, and the AUC of the score for real vs each kind of fake.
+     Fake is the positive class, and the critic loss rewards higher scores for real
+     sequences, so a working critic has an AUC below 0.5.
   4. WEIGHTS: how far each backbone layer moved from the starting weights
      (relative change of the weight norm).
 
@@ -363,7 +365,7 @@ for name, (m, head) in models.items():
             print(f"score {g:12s} mean {mu:+.5f}  std {sd:.5f}")
         r["auc_real_vs_seeded"] = auc(torch.cat([score[real_idx], score[seed_idx]]), y_seeded)
         r["auc_real_vs_blind"] = auc(torch.cat([score[real_idx], score[blind_idx]]), y_blind)
-        print(f"score AUC real vs seeded fake {r['auc_real_vs_seeded']:.3f}, real vs blind fake {r['auc_real_vs_blind']:.3f}")
+        print(f"score AUC (fake = positive class, below 0.5 means real scores higher) real vs seeded fake {r['auc_real_vs_seeded']:.3f}, real vs blind fake {r['auc_real_vs_blind']:.3f}")
         wc = weight_change(m.cpu(), ref_cpu)
         m.to(device)
         r["weight_change"] = wc
